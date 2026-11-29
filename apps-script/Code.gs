@@ -3,17 +3,21 @@
  * (Extensions > Apps Script), run setup() once, then deploy it as a web app
  * (Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone).
  * The app talks to the /exec URL with the key that setup() makes; without the key every request is refused.
+ * Besides the tasks it keeps the assistant's tabs: Order (the assistant writes a ranked order, the script applies it), Index, Changes and Events
+ * (the script writes them for the assistant to read) and Day (one row per date). Method is free-form and never read.
  * Nothing personal lives in this file: the spreadsheet, the key, the calendars and every task stay in the owner's Google account.
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.5.0';
+var VERSION_ = '1.7.0';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
-  'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at'];
+  'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
+  'Position', 'Reason', 'Pairs with', 'Soft date', 'Lead days', 'Assessed at', 'Picked on'];
 // The same order as TASK_HEAD_: the name each column has in a request or a reply.
 var TASK_KEYS_ = ['id', 't', 'status', 'tier', 'dom', 'wh', 'place', 'buy', 'label', 'chain', 'after', 'date', 'time',
-  'cal', 'dur', 'eventId', 'remId', 'notes', 'guessed', 'src', 'routine', 'created', 'updated', 'doneAt'];
+  'cal', 'dur', 'eventId', 'remId', 'notes', 'guessed', 'src', 'routine', 'created', 'updated', 'doneAt',
+  'pos', 'why', 'pair', 'soft', 'lead', 'assessed', 'pick'];
 var ROUTINE_HEAD_ = ['ID', 'Title', 'Steps', 'Tier', 'Domain', 'Where', 'Place', 'Cadence', 'Every', 'Next due', 'On'];
 var RULE_HEAD_ = ['Keyword', 'Trait', 'Value', 'Origin', 'Match'];
 var INBOX_HEAD_ = ['Added', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'After', 'Due date', 'Due time', 'Notes', 'Unconfirmed traits', 'Status',
@@ -22,6 +26,12 @@ var EDIT_HEAD_ = ['Task ID', 'Field', 'New value', 'Status', 'Note'];
 var SET_HEAD_ = ['Setting', 'Value', 'What it does'];
 var BROWSE_HEAD_ = ['ID', 'Title', 'Shown tier', 'Tier', 'Domain', 'Where', 'Mode', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Actionable',
   'Due date', 'Due time', 'Calendar block', 'Notes', 'Unconfirmed traits', 'Source', 'Created', 'Updated'];
+var ORDER_HEAD_ = ['Task ID', 'Position', 'Reason', 'Pairs with', 'Soft date', 'Lead days', 'Status', 'Note'];
+var INDEX_HEAD_ = ['ID', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Actionable', 'Due date', 'Due time', 'Position', 'Pairs with', 'Soft date', 'Lead days', 'Assessed at'];
+var EVENT_HEAD_ = ['Key', 'Title', 'Date', 'Time', 'End', 'Calendar', 'Location', 'Change', 'Changed at', 'Was'];
+var CHANGE_HEAD_ = ['Kind', 'ID', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Label', 'Waits for', 'Due date', 'Notes', 'When'];
+var DAY_HEAD_ = ['Date', 'Ticks', 'Picked', 'Finished', 'Named', 'Stamp'];
+var METHOD_HEAD_ = ['Date', 'Line', 'Approved'];
 
 var TIERS_ = ['Prio', 'Active', 'Archived'];
 var DOMAINS_ = ['Work', 'Personal', 'Admin'];
@@ -37,12 +47,17 @@ var EDIT_FIELDS_ = { 'Title': 't', 'Status': 'status', 'Tier': 'tier', 'Domain':
 var SETTINGS_ = [
   ['Calendars to show', '', 'Calendar IDs whose events appear on Today, separated by commas. Blank means your main calendar.'],
   ['Block calendar', '', 'Calendar ID that receives a task\'s calendar block. Blank means your main calendar.'],
-  ['Stale after (days)', '14', 'An Active task with no date for this long is proposed for Archived at check-in.'],
+  ['Stale after (days)', '14', 'An Active task left untouched for this long is proposed for Archived at check-in.'],
   ['Prio window (days)', '2', 'A task due within this many days is shown as Prio.'],
   ['Done history (days)', '90', 'Finished and dropped tasks newer than this stay on the phone.'],
   ['Reminders list', 'Reminders', 'Apple Reminders list that timed tasks are mirrored to.'],
   ['Buy list', 'Buy', 'Apple Reminders list that Buy items are mirrored to.'],
-  ['Block colours', '', 'Google Calendar colour IDs (1 to 11) for calendar blocks and the app\'s row bars: Where or Domain names with an ID, such as Out=1, Work=2. The first name that fits a task wins. Blank means no colours.']
+  ['Block colours', '', 'Google Calendar colour IDs (1 to 11) for calendar blocks and the app\'s row bars: Where or Domain names with an ID, such as Out=1, Work=2. The first name that fits a task wins. Blank means no colours.'],
+  ['Core', '', 'Items done in order each day, separated by commas. An item written "Name @ Place" is an outing to that place. Blank hides the core.'],
+  ['Core divider', '', 'A label shown after the core. Blank shows none.'],
+  ['Any time today', '', 'Items to do once at any time of the day, separated by commas.'],
+  ['Core days', 'Daily', 'Days the core shows: Daily, or day names such as Mon-Sat or Mon, Wed, Fri.'],
+  ['Top section (tasks)', '3', 'How many tasks the top of Today shows.']
 ];
 var PROTECT_NOTE_ = 'Used by the app. Sort and filter in the Browse tab; add tasks in the Inbox tab and change them in the Edits tab.';
 
@@ -69,12 +84,16 @@ function cellTime_(v) { return v instanceof Date ? hm_(v) : timeOk_(s_(v)); }
 
 function ensureSheet_(ss, name, head, widths) {
   var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  // A new tab has 26 columns; Tasks has more.
+  if (sh.getMaxColumns() < head.length) sh.insertColumnsAfter(sh.getMaxColumns(), head.length - sh.getMaxColumns());
   sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
   sh.setFrozenRows(1);
   // Every column is plain text, so an ID, a date such as 2026-11-21, a time such as 09:30 or a note starting with = stays as typed.
   sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@');
   return sh;
 }
+// A tab added after 1.5.0 is made on first use, so pasting a newer Code.gs is enough.
+function tab_(name, head) { var ss = SpreadsheetApp.getActiveSpreadsheet(); return ss.getSheetByName(name) || ensureSheet_(ss, name, head); }
 function sheet_(name) {
   var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
   if (!sh) throw new Error('The "' + name + '" tab is missing. Run setup() again.');
@@ -102,6 +121,12 @@ function setup() {
   if (last > 1) st.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) { have[s_(r[0])] = true; });
   SETTINGS_.forEach(function (row) { if (!have[row[0]]) { last = Math.max(last, 1) + 1; st.getRange(last, 1, 1, 3).setValues([row]); } });
   ensureSheet_(ss, 'Browse', BROWSE_HEAD_);
+  ensureSheet_(ss, 'Order', ORDER_HEAD_);
+  ensureSheet_(ss, 'Index', INDEX_HEAD_);
+  ensureSheet_(ss, 'Changes', CHANGE_HEAD_);
+  ensureSheet_(ss, 'Events', EVENT_HEAD_);
+  ensureSheet_(ss, 'Day', DAY_HEAD_);
+  ensureSheet_(ss, 'Method', METHOD_HEAD_);   // free-form notes; the script never reads it
   // A copied spreadsheet brings its script properties along; a copy must not answer to the original's key.
   var id = ss.getId();
   if (props.getProperty('SHEET_ID') && props.getProperty('SHEET_ID') !== id) { props.deleteProperty('KEY'); Logger.log('This sheet is a copy: a new key was made.'); }
@@ -111,7 +136,7 @@ function setup() {
     ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'tick') ScriptApp.deleteTrigger(t); });
     ScriptApp.newTrigger('tick').timeBased().everyMinutes(10).create();
   } catch (err) { Logger.log('The ten-minute timer was not started: ' + err); }
-  locked_(function () { fillRoutineIds_(); writeBrowse_(readTasks_().list); });
+  locked_(function () { fillRoutineIds_(); var l = readTasks_().list; writeBrowse_(l); writeIndex_(l); });
   Logger.log('Docket is set up. Version ' + VERSION_ + '.');
 }
 
@@ -170,13 +195,18 @@ function doPost(e) {
     lock.releaseLock();
   }
 }
-/** Runs every ten minutes: applies what the assistant or the owner typed into Inbox and Edits, so Tasks is current even when no phone syncs. */
+/** Runs every ten minutes: applies what the assistant or the owner typed into Inbox, Edits and Order, and keeps Day, Events and Changes current, so the sheet is right even when no phone syncs. */
 function tick() {
   locked_(function () {
     var warn = [], state = readTasks_(), touched = {};
     applyInbox_(state, touched, warn);
     applyEdits_(state, touched, warn);
-    if (Object.keys(touched).length) { calendar_(state, touched, warn); writeTasks_(state, touched); writeBrowse_(state.list); }
+    applyOrder_(state, touched, warn);
+    if (Object.keys(touched).length) calendar_(state, touched, warn);
+    dayStep_(null, state);
+    if (Object.keys(touched).length) { writeTasks_(state, touched); writeBrowse_(state.list); writeIndex_(state.list); }
+    trackEvents_(events_(state, warn));
+    writeChanges_(state.list);
   });
 }
 
@@ -186,15 +216,23 @@ function taskOf_(v, row) {
   return { id: s_(v[0]), t: s_(v[1]), status: pick_(v[2], STATUSES_, 'Open').toLowerCase(), tier: pick_(v[3], TIERS_, 'Active'), dom: pick_(v[4], DOMAINS_, 'Personal'),
     wh: pick_(v[5], WHERES_, 'Phone'), place: s_(v[6]), buy: yes_(v[7]), label: s_(v[8]), chain: s_(v[9]), after: s_(v[10]), date: cellDate_(v[11]), time: cellTime_(v[12]),
     cal: yes_(v[13]), dur: Number(v[14]) || 60, eventId: s_(v[15]), remId: s_(v[16]), notes: String(v[17] == null ? '' : v[17]), guessed: yes_(v[18]), src: s_(v[19]),
-    routine: s_(v[20]), created: s_(v[21]), updated: s_(v[22]), doneAt: s_(v[23]), _row: row };
+    routine: s_(v[20]), created: s_(v[21]), updated: s_(v[22]), doneAt: s_(v[23]),
+    pos: s_(v[24]), why: s_(v[25]), pair: s_(v[26]), soft: cellDate_(v[27]), lead: s_(v[28]), assessed: s_(v[29]), pick: cellDate_(v[30]), _row: row };
 }
 function rowOf_(t) {
   return [t.id, t.t, t.status === 'done' ? 'Done' : t.status === 'dropped' ? 'Dropped' : 'Open', t.tier, t.dom, t.wh, t.place, flag_(t.buy), t.label, t.chain, t.after, t.date, t.time,
-    flag_(t.cal), t.cal ? String(t.dur || 60) : '', t.eventId, t.remId, t.notes, flag_(t.guessed), t.src, t.routine, t.created, t.updated, t.doneAt];
+    flag_(t.cal), t.cal ? String(t.dur || 60) : '', t.eventId, t.remId, t.notes, flag_(t.guessed), t.src, t.routine, t.created, t.updated, t.doneAt,
+    t.pos, t.why, t.pair, t.soft, t.lead, t.assessed, t.pick];
 }
 /** Every task in the tab, by ID. A second row with an ID already seen is ignored and reported. */
 function readTasks_() {
   var sh = sheet_('Tasks'), last = sh.getLastRow(), list = [], byId = {}, dup = [];
+  // A tab made before 1.7.0 has 24 columns; the seven order columns are added here, so pasting a newer Code.gs is enough.
+  if (s_(sh.getRange(1, 25).getValue()) !== TASK_HEAD_[24]) {
+    if (sh.getMaxColumns() < TASK_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), TASK_HEAD_.length - sh.getMaxColumns());
+    sh.getRange(1, 25, 1, TASK_HEAD_.length - 24).setValues([TASK_HEAD_.slice(24)]).setFontWeight('bold');
+    sh.getRange(1, 25, sh.getMaxRows(), TASK_HEAD_.length - 24).setNumberFormat('@');
+  }
   if (last > 1) {
     sh.getRange(2, 1, last - 1, TASK_HEAD_.length).getValues().forEach(function (v, i) {
       var t = taskOf_(v, i + 2);
@@ -231,7 +269,8 @@ function cleanTask_(x) {
     place: text_(x.place, 120).trim(), buy: !!x.buy, label: text_(x.label, 60).trim(), chain: text_(x.chain, 80).trim(), after: /^[A-Za-z0-9_-]{3,40}$/.test(s_(x.after)) ? s_(x.after) : '',
     date: date, time: time, cal: !!x.cal && !!date && !!time, dur: [30, 60, 120].indexOf(Number(x.dur)) >= 0 ? Number(x.dur) : 60, eventId: text_(x.eventId, 200).trim(),
     remId: text_(x.remId, 200).trim(), notes: text_(x.notes, 4000), guessed: !!x.guessed, src: text_(x.src, 20).trim() || 'app', routine: text_(x.routine, 40).trim(),
-    created: text_(x.created, 30).trim() || now_(), updated: text_(x.updated, 30).trim() || now_(), doneAt: status === 'open' ? '' : (text_(x.doneAt, 30).trim() || now_()) };
+    created: text_(x.created, 30).trim() || now_(), updated: text_(x.updated, 30).trim() || now_(), doneAt: status === 'open' ? '' : (text_(x.doneAt, 30).trim() || now_()),
+    pick: x.pick == null ? null : dateOk_(s_(x.pick)) };   // null: an older copy of the app sent no pick, so upsert_ keeps the stored one
 }
 /** True when making `id` wait for `after` would close a loop. */
 function loops_(byId, id, after) {
@@ -246,6 +285,9 @@ function upsert_(state, incoming, touched, warn) {
     if (!t) { warn.push('A task without an ID or a title was skipped.'); return; }
     var have = state.byId[t.id];
     if (have && have.updated > t.updated) return;
+    // Only Order rows write these six; whatever a phone sends for them is dropped.
+    ['pos', 'why', 'pair', 'soft', 'lead', 'assessed'].forEach(function (k) { t[k] = have ? have[k] : ''; });
+    if (t.pick === null) t.pick = have ? have.pick : '';
     if (t.after && (t.after === t.id || loops_(state.byId, t.id, t.after))) { t.after = ''; warn.push('"' + t.t + '" would have waited on itself, so its waits-for link was removed.'); }
     if (have) { t._row = have._row; t.eventId = t.eventId || have.eventId; t.created = have.created || t.created; state.list[state.list.indexOf(have)] = t; }
     else state.list.push(t);
@@ -271,7 +313,7 @@ function applyInbox_(state, touched, warn) {
     var date = cellDate_(v[10]), stamp = now_(), mins = Number(s_(v[17]));
     var t = { id: newId_(), t: text_(v[1], 300).trim(), status: 'open', tier: pick_(v[2], TIERS_, 'Active'), dom: pick_(v[3], DOMAINS_, 'Personal'), wh: pick_(v[4], WHERES_, 'Phone'),
       place: text_(v[5], 120).trim(), buy: yes_(v[6]), label: text_(v[7], 60).trim(), chain: text_(v[8], 80).trim(), after: '', date: date, time: date ? cellTime_(v[11]) : '',
-      cal: false, dur: [30, 60, 120].indexOf(mins) >= 0 ? mins : 60, eventId: '', remId: '', notes: text_(v[12], 4000), guessed: yes_(v[13]) || !s_(v[3]) || !s_(v[4]), src: s_(v[3]) && s_(v[4]) ? 'Claude' : 'Inbox:' + (s_(v[3]) ? '' : 'd') + (s_(v[4]) ? '' : 'w'), routine: '', created: stamp, updated: stamp, doneAt: '' };
+      cal: false, dur: [30, 60, 120].indexOf(mins) >= 0 ? mins : 60, eventId: '', remId: '', notes: text_(v[12], 4000), guessed: yes_(v[13]) || !s_(v[3]) || !s_(v[4]), src: s_(v[3]) && s_(v[4]) ? 'Claude' : 'Inbox:' + (s_(v[3]) ? '' : 'd') + (s_(v[4]) ? '' : 'w'), routine: '', created: stamp, updated: stamp, doneAt: '', pos: '', why: '', pair: '', soft: '', lead: '', assessed: '', pick: '' };
     t.cal = yes_(v[16]) && !!t.date && !!t.time;   // a block needs a day and a time
     while (state.byId[t.id]) t.id = newId_();
     state.byId[t.id] = t; state.list.push(t); touched[t.id] = true;
@@ -329,6 +371,55 @@ function applyEdits_(state, touched, warn) {
     t.updated = now_();
     touched[t.id] = true;
     sh.getRange(i + 2, 4, 1, 2).setValues([['Done', '']]);
+  });
+}
+
+/**
+ * The assistant's ranked order, one row per task in the Order tab. Only these rows write Position, Reason, Pairs with, Soft date, Lead days and Assessed at.
+ * A blank cell keeps the stored value and a single hyphen clears it. A bad value refuses the whole row and changes nothing.
+ * The row "Outline" names the day's tasks in its Reason cell. Applying a row never changes Updated, so it is not an edit by the owner.
+ */
+function applyOrder_(state, touched, warn) {
+  var sh = tab_('Order', ORDER_HEAD_), last = sh.getLastRow();
+  if (last < 2) return;
+  sh.getRange(2, 1, last - 1, ORDER_HEAD_.length).getValues().forEach(function (v, i) {
+    var id = s_(v[0]);
+    if (!id || s_(v[6])) return;
+    var finish = function (status, note) { sh.getRange(i + 2, 7, 1, 2).setValues([[status, note]]); };
+    var refuse = function (why) { finish('Refused', why); };
+    if (id.toLowerCase() === 'outline') {
+      var keep = [], seen = {};
+      String(v[2] == null ? '' : v[2]).split(/[\s,]+/).forEach(function (x) { if (x && state.byId[x] && !seen[x]) { seen[x] = true; keep.push(x); } });
+      var day = dayRow_(ymd_(new Date()));
+      day.v[4] = keep.join(',');
+      saveDay_(day);
+      return finish('Done', '');
+    }
+    var t = state.byId[id];
+    if (!t || t.status !== 'open') return refuse('No open task has this ID.');
+    var next = { pos: t.pos, why: t.why, pair: t.pair, soft: t.soft, lead: t.lead };
+    var pos = s_(v[1]), why = s_(v[2]), pair = s_(v[3]), soft = v[4] instanceof Date ? ymd_(v[4]) : s_(v[4]), lead = s_(v[5]);
+    if (pos === '-') next.pos = '';
+    else if (pos) {
+      var n = Number(pos);
+      if (!isFinite(n) || n < 0) return refuse('Position must be a number, 0 or more.');
+      next.pos = String(n);
+    }
+    if (why === '-') next.why = ''; else if (why) next.why = text_(why, 300).trim();
+    if (pair === '-') next.pair = ''; else if (pair) next.pair = text_(pair, 120).trim();
+    if (soft === '-') next.soft = '';
+    else if (soft) { next.soft = dateOk_(soft); if (!next.soft) return refuse('Soft date is written YYYY-MM-DD.'); }
+    if (lead === '-') next.lead = '';
+    else if (lead) {
+      if (!/^\d{1,2}$/.test(lead) || Number(lead) > 60) return refuse('Lead days is a whole number from 0 to 60.');
+      next.lead = String(Number(lead));
+    }
+    if (soft === '-') next.lead = '';   // a lead time means nothing without its date
+    Object.keys(next).forEach(function (k) { t[k] = next[k]; });
+    t.assessed = now_();
+    touched[t.id] = true;
+    PropertiesService.getScriptProperties().setProperty('ORDER_MARK', now_());
+    finish('Done', '');
   });
 }
 
@@ -400,8 +491,12 @@ function readSettings_() {
   var sh = sheet_('Settings'), last = sh.getLastRow(), map = {};
   if (last > 1) sh.getRange(2, 1, last - 1, 2).getValues().forEach(function (v) { map[s_(v[0])] = s_(v[1]); });
   var n = function (name, d) { var x = Number(map[name]); return x > 0 ? Math.round(x) : d; };
+  var list = function (name, max) { return s_(map[name]).split(',').map(s_).filter(function (x) { return x; }).slice(0, max); };
   return { calShow: map['Calendars to show'] || '', calBlock: map['Block calendar'] || '', stale: n('Stale after (days)', 14), prio: n('Prio window (days)', 2),
-    history: n('Done history (days)', 90), remList: map['Reminders list'] || 'Reminders', buyList: map['Buy list'] || 'Buy', colors: colors_(map['Block colours']) };
+    history: n('Done history (days)', 90), remList: map['Reminders list'] || 'Reminders', buyList: map['Buy list'] || 'Buy', colors: colors_(map['Block colours']),
+    // "Name @ Place" is an outing: the text before the first " @ " and the place after it.
+    core: list('Core', 12).map(function (x) { var k = x.indexOf(' @ '); return k < 0 ? { t: x, place: '' } : { t: s_(x.slice(0, k)), place: s_(x.slice(k + 3)) }; }),
+    divider: map['Core divider'] || '', anytime: list('Any time today', 6), coreDays: map['Core days'] || 'Daily', top: n('Top section (tasks)', 3) };
 }
 // "Out=1, Work=2" becomes [['Out', '1'], ['Work', '2']]: Where or Domain names, each with a Google Calendar colour ID. Anything else is skipped.
 function colors_(v) {
@@ -555,47 +650,164 @@ function events_(state, warn) {
   ids.forEach(function (id) {
     try {
       var c = calById_(id);
-      if (!c) { warn.push('Calendar "' + id + '" was not found.'); return; }
+      if (!c) { out.failed = true; warn.push('Calendar "' + id + '" was not found.'); return; }
       c.getEvents(from, to).forEach(function (ev) {
         if (own[ev.getId()]) return;
         var all = ev.isAllDayEvent();
-        out.push({ id: ev.getId(), calId: id, t: ev.getTitle(), date: ymd_(all ? ev.getAllDayStartDate() : ev.getStartTime()), time: all ? '' : hm_(ev.getStartTime()), end: all ? '' : hm_(ev.getEndTime()), cal: c.getName(), rec: !!ev.isRecurringEvent(), color: ev.getColor() || '' });
+        out.push({ id: ev.getId(), calId: id, t: ev.getTitle(), date: ymd_(all ? ev.getAllDayStartDate() : ev.getStartTime()), time: all ? '' : hm_(ev.getStartTime()), end: all ? '' : hm_(ev.getEndTime()), cal: c.getName(), rec: !!ev.isRecurringEvent(), color: ev.getColor() || '', loc: text_(ev.getLocation(), 200).trim(), made: ev.getDateCreated() ? ev.getDateCreated().toISOString() : '' });
       });
-    } catch (err) { warn.push('Calendar "' + (id || 'main') + '": ' + (err && err.message ? err.message : err)); }
+    } catch (err) { out.failed = true; warn.push('Calendar "' + (id || 'main') + '": ' + (err && err.message ? err.message : err)); }
   });
   out.sort(function (a, b) { return (a.date + ' ' + (a.time || '00:00')) < (b.date + ' ' + (b.time || '00:00')) ? -1 : 1; });
   return out;
 }
 
-/* ---------- Browse: a copy the owner may sort and filter ---------- */
+/* ---------- Browse and Index: copies of the open tasks ---------- */
 
-function writeBrowse_(list) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('Browse') || ensureSheet_(ss, 'Browse', BROWSE_HEAD_);
-  var byId = {}, set = readSettings_();
+// The open task that `t` waits for, following the chain past finished steps; null when nothing open is in the way.
+function waiter_(list) {
+  var byId = {};
   list.forEach(function (t) { byId[t.id] = t; });
+  return function (t) { var seen = {}, cur = byId[t.after]; while (cur && !seen[cur.id]) { if (cur.status === 'open') return cur; seen[cur.id] = true; cur = byId[cur.after]; } return null; };
+}
+// Replaces rows 2 onward of a script-written tab.
+function fill_(sh, width, rows) {
+  var last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, width).clearContent();
+  if (rows.length) { ensureRows_(sh, rows.length + 1); sh.getRange(2, 1, rows.length, width).setValues(rows); }
+}
+function writeBrowse_(list) {
+  var sh = tab_('Browse', BROWSE_HEAD_), set = readSettings_(), waits = waiter_(list);
   var limit = ymd_(new Date(new Date().getTime() + set.prio * 86400000));
-  var waits = function (t) { var seen = {}, cur = byId[t.after]; while (cur && !seen[cur.id]) { if (cur.status === 'open') return cur; seen[cur.id] = true; cur = byId[cur.after]; } return null; };
   var rows = list.filter(function (t) { return t.status === 'open'; }).map(function (t) {
     var w = waits(t), shown = t.date && t.date <= limit ? 'Prio' : t.tier;
     return [t.id, t.t, shown, t.tier, t.dom, t.wh, t.wh === 'Phone' || t.wh === 'Desk' ? 'Online' : 'Physical', t.place, flag_(t.buy), t.label, t.chain, w ? w.t : '', w ? 'Waiting' : 'Yes',
       t.date, t.time, flag_(t.cal), t.notes, flag_(t.guessed), t.src, t.created, t.updated];
   });
-  var last = sh.getLastRow();
-  if (last > 1) sh.getRange(2, 1, last - 1, BROWSE_HEAD_.length).clearContent();
-  if (rows.length) { ensureRows_(sh, rows.length + 1); sh.getRange(2, 1, rows.length, BROWSE_HEAD_.length).setValues(rows); }
+  fill_(sh, BROWSE_HEAD_.length, rows);
+}
+/** What the assistant reads: open tasks in its own order, without notes. Placed tasks come first by Position; the rest follow, oldest first. */
+function writeIndex_(list) {
+  var sh = tab_('Index', INDEX_HEAD_), waits = waiter_(list);
+  // An Index written with an older head gets the current one when it is rewritten.
+  if (s_(sh.getRange(1, INDEX_HEAD_.length).getValue()) !== INDEX_HEAD_[INDEX_HEAD_.length - 1]) {
+    if (sh.getMaxColumns() < INDEX_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), INDEX_HEAD_.length - sh.getMaxColumns());
+    sh.getRange(1, 1, 1, INDEX_HEAD_.length).setValues([INDEX_HEAD_]).setFontWeight('bold');
+    sh.getRange(1, 1, sh.getMaxRows(), INDEX_HEAD_.length).setNumberFormat('@');
+  }
+  var open = list.filter(function (t) { return t.status === 'open'; }).sort(function (a, b) {
+    var pa = a.pos !== '', pb = b.pos !== '';
+    if (pa !== pb) return pa ? -1 : 1;
+    if (pa && Number(a.pos) !== Number(b.pos)) return Number(a.pos) - Number(b.pos);
+    return a.created < b.created ? -1 : a.created > b.created ? 1 : 0;
+  });
+  fill_(sh, INDEX_HEAD_.length, open.map(function (t) {
+    return [t.id, t.t, t.tier, t.dom, t.wh, t.place, flag_(t.buy), t.label, waits(t) ? 'Waiting' : 'Yes', t.date, t.time, t.pos, t.pair, t.soft, t.lead, t.assessed];
+  }));
+}
+
+/* ---------- Events, Changes and Day: what the assistant reads about the week ---------- */
+
+/**
+ * Keeps the Events tab as a snapshot of the next seven days and marks what changed since the last run: Added, Moved (with Was) or Cancelled.
+ * The first fill marks nothing. Rows dated before today are dropped. A run where a calendar could not be read cancels nothing.
+ */
+function trackEvents_(events) {
+  var sh = tab_('Events', EVENT_HEAD_), last = sh.getLastRow(), today = ymd_(new Date()), stamp = now_(), byKey = {}, old = [];
+  if (last > 1) sh.getRange(2, 1, last - 1, EVENT_HEAD_.length).getValues().forEach(function (v) {
+    if (!s_(v[0])) return;
+    var r = { key: s_(v[0]), t: s_(v[1]), date: cellDate_(v[2]), time: s_(v[3]), end: s_(v[4]), cal: s_(v[5]), loc: s_(v[6]), change: s_(v[7]), at: s_(v[8]), was: s_(v[9]) };
+    byKey[r.key] = r; old.push(r);
+  });
+  // An event that only rolled into the window is not a change: it is Added only when it was made after the previous run.
+  var props = PropertiesService.getScriptProperties(), prev = props.getProperty('EVENTS_SEEN') || '';
+  var first = !old.length || !prev, rows = [], seen = {};
+  events.forEach(function (ev) {
+    var key = ev.rec ? ev.id + '|' + ev.date : ev.id;
+    if (seen[key]) return;
+    seen[key] = true;
+    var had = byKey[key], r = { key: key, t: ev.t, date: ev.date, time: ev.time, end: ev.end, cal: ev.cal, loc: ev.loc || '', change: '', at: '', was: '' };
+    if (!first) {
+      if (!had && !(ev.made > prev)) { r.change = ''; }
+      else if (!had || had.change === 'Cancelled') { r.change = 'Added'; r.at = stamp; }   // a cancelled event that came back counts as added again
+      else if (had.t !== r.t || had.date !== r.date || had.time !== r.time || had.end !== r.end) { r.change = 'Moved'; r.at = stamp; r.was = had.date + ' ' + had.time + '-' + had.end + ' ' + had.t; }
+      else { r.change = had.change; r.at = had.at; r.was = had.was; }
+    }
+    rows.push(r);
+  });
+  old.forEach(function (had) {
+    if (seen[had.key] || had.date < today) return;
+    if (!events.failed && had.change !== 'Cancelled') { had.change = 'Cancelled'; had.at = stamp; }
+    rows.push(had);
+  });
+  rows.sort(function (a, b) { var x = a.date + ' ' + (a.time || '00:00') + ' ' + a.key, y = b.date + ' ' + (b.time || '00:00') + ' ' + b.key; return x < y ? -1 : x > y ? 1 : 0; });
+  fill_(sh, EVENT_HEAD_.length, rows.map(function (r) { return [r.key, r.t, r.date, r.time, r.end, r.cal, r.loc, r.change, r.at, r.was]; }));
+  if (!events.failed) props.setProperty('EVENTS_SEEN', stamp);
+}
+/** What happened since the assistant last saved an order (script property ORDER_MARK), for it to read. Rewritten on every sync and tick. */
+function writeChanges_(list) {
+  var sh = tab_('Changes', CHANGE_HEAD_), ev = tab_('Events', EVENT_HEAD_), mark = PropertiesService.getScriptProperties().getProperty('ORDER_MARK') || '';
+  var byId = {}, waits = waiter_(list), made = { New: [], Edited: [], Unblocked: [], Closed: [], Events: [] };
+  list.forEach(function (t) { byId[t.id] = t; });
+  var row = function (kind, t, when) { var w = waits(t); return [kind, t.id, t.t, t.tier, t.dom, t.wh, t.place, t.label, w ? w.t : '', t.date, t.notes, when]; };
+  list.forEach(function (t) {
+    if (t.status === 'open') {
+      var prev = byId[t.after];
+      if (!t.assessed) made.New.push(row('New', t, t.updated));
+      else if (t.updated > t.assessed) made.Edited.push(row('Edited', t, t.updated));
+      else if (prev && prev.status !== 'open' && prev.doneAt > t.assessed) made.Unblocked.push(row('Unblocked', t, t.updated));
+    } else if (mark && t.doneAt > mark) made.Closed.push(row('Closed', t, t.doneAt));
+  });
+  var last = ev.getLastRow();
+  if (last > 1) ev.getRange(2, 1, last - 1, EVENT_HEAD_.length).getValues().forEach(function (v) {
+    var change = s_(v[7]), at = s_(v[8]);
+    if (!s_(v[0]) || !change || (mark && at <= mark)) return;
+    var notes = (s_(v[3]) ? s_(v[3]) + '-' + s_(v[4]) : 'all day') + ', ' + s_(v[5]) + (change === 'Moved' ? ', was ' + s_(v[9]) : '');
+    made.Events.push(['Event ' + change.toLowerCase(), s_(v[0]), s_(v[1]), '', '', '', '', '', '', cellDate_(v[2]), notes, at]);
+  });
+  fill_(sh, CHANGE_HEAD_.length, made.New.concat(made.Edited, made.Unblocked, made.Closed, made.Events));
+}
+// The Day row for a date, made when missing. `v` holds its six cells as text; saveDay_ writes them back.
+function dayRow_(date) {
+  var sh = tab_('Day', DAY_HEAD_), last = sh.getLastRow(), r = 0, fresh = false;
+  if (last > 1) sh.getRange(2, 1, last - 1, 1).getValues().some(function (v, i) { if (cellDate_(v[0]) === date) { r = i + 2; return true; } return false; });
+  if (!r) { r = Math.max(last, 1) + 1; ensureRows_(sh, r); sh.getRange(r, 1, 1, DAY_HEAD_.length).setValues([[date, '', '', '', '', '']]); fresh = true; }
+  return { sh: sh, r: r, fresh: fresh, v: sh.getRange(r, 1, 1, DAY_HEAD_.length).getValues()[0].map(s_) };
+}
+function saveDay_(d) { d.sh.getRange(d.r, 1, 1, DAY_HEAD_.length).setValues([d.v]); }
+/**
+ * The phone's ticks for a date are kept when their stamp is the latest seen. Today's row also lists the tasks picked for today and those finished today.
+ * Returns today's row as the sync reply carries it.
+ */
+function dayStep_(incoming, state) {
+  var today = ymd_(new Date()), date = incoming ? dateOk_(s_(incoming.date)) : '';
+  if (date) {
+    var ticks = [], stamp = text_(incoming.stamp, 30).trim(), row = dayRow_(date);
+    (Array.isArray(incoming.ticks) ? incoming.ticks : []).forEach(function (x) { x = s_(x); if (/^[a-z][0-9]{1,2}$/.test(x) && ticks.indexOf(x) < 0 && ticks.length < 20) ticks.push(x); });
+    if (row.fresh || stamp > row.v[5]) { row.v[1] = ticks.join(','); row.v[5] = stamp; saveDay_(row); }
+  }
+  var day = dayRow_(today), picked = [], finished = [];
+  state.list.forEach(function (t) {
+    if (t.pick === today) picked.push(t.id);
+    if (t.status === 'done' && t.doneAt && ymd_(new Date(t.doneAt)) === today) finished.push(t.id);
+  });
+  if (day.v[2] !== picked.join(',') || day.v[3] !== finished.join(',')) { day.v[2] = picked.join(','); day.v[3] = finished.join(','); saveDay_(day); }
+  return { date: today, ticks: day.v[1] ? day.v[1].split(',') : [], stamp: day.v[5] };
 }
 
 /* ---------- sync ---------- */
 
 /**
- * One request does everything: it applies Inbox and Edits, takes the phone's changed tasks (the newer copy of a task wins),
- * moves routines, saves new rules, reconciles calendar blocks, and answers with the whole current state.
+ * One request does everything: it applies Inbox, Edits and Order, takes the phone's changed tasks (the newer copy of a task wins),
+ * moves routines, saves new rules, reconciles calendar blocks, records the day, refreshes Index, Events and Changes,
+ * and answers with the whole current state.
  */
 function sync_(body) {
   var warn = [], state = readTasks_(), touched = {};
   state.dup.forEach(function (id) { warn.push('Task ID ' + id + ' appears on more than one row; the first row is used.'); });
   applyInbox_(state, touched, warn);
   applyEdits_(state, touched, warn);
+  applyOrder_(state, touched, warn);
   upsert_(state, body.tasks, touched, warn);
   var routines = readRoutines_();
   saveRoutines_(routines, body.routines);
@@ -603,13 +815,17 @@ function sync_(body) {
   saveRules_(rules.rules, body.rules);
   calendar_(state, touched, warn);
   applyEvents_(body.events, warn);
-  if (Object.keys(touched).length) { writeTasks_(state, touched); writeBrowse_(state.list); }
+  var day = dayStep_(body.day, state);
+  if (Object.keys(touched).length) { writeTasks_(state, touched); writeBrowse_(state.list); writeIndex_(state.list); }
+  var events = events_(state, warn);
+  trackEvents_(events);
+  writeChanges_(state.list);
   var set = readSettings_();
   var cut = new Date(new Date().getTime() - set.history * 86400000).toISOString();
   var strip = function (o) { var c = {}; Object.keys(o).forEach(function (k) { if (k.charAt(0) !== '_') c[k] = o[k]; }); return c; };
   return {
     version: VERSION_, now: now_(), today: ymd_(new Date()),
     tasks: state.list.filter(function (t) { return t.status === 'open' || (t.doneAt || t.updated) >= cut; }).map(strip),
-    routines: routines.map(strip), rules: rules.rules.map(strip), words: rules.words, settings: set, events: events_(state, warn), warn: warn
+    routines: routines.map(strip), rules: rules.rules.map(strip), words: rules.words, settings: set, events: events, day: day, warn: warn
   };
 }

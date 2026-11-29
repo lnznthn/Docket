@@ -46,9 +46,10 @@ h1,h2,h3,p{margin:0}
 .park{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;background:var(--bg);text-align:center}
 .side{display:none}
 .shell{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column}
-.hdr{padding:calc(var(--sat) + 12px) 16px 8px;display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.hdr h1{font:700 22px/1.1 "Space Grotesk",Inter,sans-serif}
-.hdr .sub{min-width:0;flex:1;text-align:right;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr{padding:calc(var(--sat) + 12px) 16px 8px;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px}
+.hdr .selb,.hdr .stat{padding:0 8px}
+.hdr h1{flex:1;font:700 22px/1.1 "Space Grotesk",Inter,sans-serif}
+.hdr .sub{order:9;min-width:0;flex:0 0 100%;text-align:left;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stat{flex:none;min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12px;font-weight:600;color:var(--mut)}
 .stat.bad{color:var(--hot);border-color:var(--hot)}
 .selb{flex:none;position:relative;min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);font-size:12px;font-weight:600;color:var(--mut)}
@@ -62,7 +63,7 @@ h1,h2,h3,p{margin:0}
 .bulk{flex:none;display:flex;flex-direction:column;gap:8px;padding:8px 12px calc(var(--sab) + 8px);background:var(--card);border-top:1px solid var(--line)}
 .bl{display:flex;align-items:center;gap:8px}
 .bl b{flex:1;min-width:0;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bulk select{flex:1 1 auto;min-width:0;height:44px;padding:0 4px;border:1px solid var(--edge);border-radius:8px;background:var(--card);font-size:14px}
+.bulk select,.tctl select{flex:1 1 auto;min-width:0;height:44px;padding:0 4px;border:1px solid var(--edge);border-radius:8px;background:var(--card);font-size:14px}
 .bulk select:disabled,.bulk .mini:disabled{opacity:.45}
 .toast.up{bottom:calc(var(--sab) + 132px)}
 .main{flex:1;min-height:0;overflow-y:auto;padding:4px 12px 24px;-webkit-overflow-scrolling:touch}
@@ -80,7 +81,24 @@ h1,h2,h3,p{margin:0}
 .cbar{position:absolute;left:0;top:0;bottom:0;width:3px;pointer-events:none}
 .cb1{background:var(--c1)}.cb2{background:var(--c2)}.cb3{background:var(--c3)}.cb5{background:var(--c5)}.cb6{background:var(--c6)}.cb8{background:var(--c8)}.cb9{background:var(--c9)}.cb11{background:var(--c11)}
 
-.row.wait{background:var(--bg)}
+.row.wait,.row.kid{background:var(--bg)}
+.pin{flex:none;width:44px;height:44px;padding:0;border:0;background:none;color:var(--mut);display:flex;align-items:center;justify-content:center}
+.pin[aria-pressed=true]{color:var(--blue)}
+.chev.open svg{transform:rotate(90deg)}
+.coreCard{border-color:var(--sel)}
+.corehd{flex:none;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 12px 0 16px;border:0;background:none;color:var(--ink);text-align:left}
+.corehd .ct{flex:1;min-width:0;font-size:14px;font-weight:600}
+.corehd .cn{flex:none;font-size:12px;color:var(--mut)}
+.corehd svg{flex:none;color:var(--mut)}
+.corehd[aria-expanded=true] svg{transform:rotate(90deg)}
+.prog{flex:none;height:4px;background:var(--seg)}
+.prog i{display:block;height:100%;background:var(--sel)}
+.rowlab .body{min-height:32px;padding:0 16px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
+.tctl{gap:4px}
+.tctl select{flex:0 1 auto;field-sizing:content}
+.tctl select[data-c=tplace],.tctl select:only-child{flex-grow:1}
+.rec{display:flex;flex-direction:column;gap:4px}
+.rec p{font-size:12px;line-height:16px;color:var(--mut)}
 .lead{flex:none;width:44px;height:44px;padding:0;border:0;background:none;display:flex;align-items:center;justify-content:center}
 .ring{width:18px;height:18px;border-radius:50%;border:2px solid var(--ink);background:var(--card);display:flex;align-items:center;justify-content:center}
 .ring.prio{border-color:var(--hot)}
@@ -222,14 +240,15 @@ textarea.fld{padding:8px 12px;line-height:1.4;resize:none}
 .side .btn{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border-color:var(--ink)}
 .side .stat{align-self:flex-start;margin-left:6px}
 .tabs,.hdr .stat{display:none}
-.hdr .selb{margin-left:auto}
+.hdr .selb{margin-left:auto;padding:0 12px}
+.hdr .selb~.selb{margin-left:0}
 .bulk{flex-direction:row;align-items:center;gap:16px;padding:8px 24px}
 .bulk .bl{flex:none}.bulk .bl:first-child{flex:1}
 .bulk select{flex:none;width:auto}
 .toast.up{bottom:76px}
-.hdr{padding:16px 24px 8px;justify-content:flex-start}
-.hdr h1{font-size:26px}
-.hdr .sub{flex:none;font-size:13px}
+.hdr{padding:16px 24px 8px;justify-content:flex-start;flex-wrap:nowrap;gap:12px}
+.hdr h1{flex:none;font-size:26px}
+.hdr .sub{order:0;flex:none;font-size:13px}
 .main{padding:8px 24px 72px}
 .cols{display:flex;gap:24px;align-items:flex-start}
 .cols>.col+.col{margin-top:0}
@@ -261,13 +280,13 @@ textarea.fld{padding:8px 12px;line-height:1.4;resize:none}
 .split::after{content:"";position:absolute;top:0;bottom:0;left:5px;width:2px;border-radius:2px;background:var(--line)}
 .split:hover::after,.split:focus-visible::after{background:var(--sel)}
 }
-@media (pointer:coarse){.fld,.dhead textarea,.rowin,.il select,.il input,.inl textarea,.bulk select{font-size:16px}}
+@media (pointer:coarse){.fld,.dhead textarea,.rowin,.il select,.il input,.inl textarea,.bulk select,.tctl select{font-size:16px}}
 @media (min-width:900px) and (pointer:fine){
-.row{min-height:36px}.lead{height:36px}.body{min-height:36px}.more{height:24px}.okb{height:28px}
-.segs button{min-height:28px}.fbtn{min-height:36px}.chip{min-height:28px}.chips{gap:4px 8px}
+.row{min-height:36px}.lead{height:36px}.body{min-height:36px}.more{height:24px}.okb{height:28px}.pin{width:36px;height:36px}
+.segs button{min-height:28px}.corehd{min-height:36px}.fbtn{min-height:36px}.chip{min-height:28px}.chips{gap:4px 8px}
 .btn{min-height:32px}.side .btn{min-height:36px}.side nav button{min-height:36px}.stat{min-height:28px}
 .sug{min-height:44px}.empty{min-height:40px}
-.il select,.il input[type=text],.il input[type=date],.il input[type=time],.mini,.rowin,.bulk select{height:28px}
+.il select,.il input[type=text],.il input[type=date],.il input[type=time],.mini,.rowin,.bulk select,.tctl select{height:28px}
 .selb{min-height:28px}
 .il{gap:8px 12px}.il label{min-height:28px}.il input[type=date]{width:124px}
 .inl textarea{min-height:28px;padding:4px 8px;line-height:18px}
@@ -290,7 +309,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.6.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.7.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -318,10 +337,11 @@ function loadState() {
   return {
     tasks: d.tasks || [], routines: d.routines || [], rules: d.rules || [], words: d.words || [], events: d.events || [],
     settings: Object.assign({ stale: 14, prio: 2, history: 90 }, d.settings || {}),
+    ctl: Object.assign({ place: '', laptop: true, dom: '', day: '' }, d.ctl || {}), day: Object.assign({ date: '', ticks: [], stamp: '', dirty: false }, d.day || {}),
     dirty: d.dirty || {}, rDirty: d.rDirty || {}, evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
     conn: { url: c.url || '', key: c.key || '' }, busy: false, err: '', warn: [],
     ui: { tab: 'today', group: GROUPS[prefs.group] ? prefs.group : 'tier', filter: prefs.filter || {}, open: {}, detail: '', picker: '', adding: false, draft: '', draftDom: '', draftWh: '', draftKind: '',
-      q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
+      q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
   };
 }
 const GROUPS = { tier: ['Prio', 'Active', 'Archived'], domain: ['Work', 'Personal', 'Admin'], where: ['Out', 'Home', 'Desk', 'Phone'] };
@@ -332,7 +352,7 @@ function save() {
   if (parked) return;
   try {
     localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits,
-      newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split } }));
+      newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin } }));
   } catch (e) { S.err = 'This device could not save. Free some storage.'; }
 }
 function taskById(id) { for (let i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) return S.tasks[i]; return null; }
@@ -455,11 +475,14 @@ const barHtml = (r) => (SCHEME[r.c] ? '<i class="cbar cb' + r.c + '" aria-hidden
 function taskRow(D, t, hide, o) {
   o = o || {};
   const tr = traitsOf(D, t, hide), off = D.closed(t), x = D.X[t.id], when = whenOf(D, t);
+  if (o.isNew && o.isNew(t)) tr.rest.unshift('New');
   const chain = off ? [] : D.chainAfter(t), waitingRows = o.chain ? chain.filter((k) => !(o.skip && o.skip[k.id])) : [];
   const open = !!S.ui.open[t.id];
   const row = { kind: 'task', c: colorOf(t), id: t.id, title: t.t, when: when, hot: /overdue/i.test(when), m1: tr.first + (t.guessed && !off ? ' ?' : ''), m2: tr.rest.join(' · '), guessed: !!t.guessed && !off,
     done: t.status === 'done', dropped: t.status === 'dropped', ring: x.etier === 'Prio' ? 'prio' : x.etier === 'Archived' ? 'arch' : '', wrap: !!o.wrap, more: waitingRows.length, moreOpen: open,
     chainName: t.chain, confirm: !!o.confirm && !!t.guessed && !off };
+  if (o.pin) row.pin = t.pick === D.today ? 'on' : 'off';
+  if (o.kid) row.kid = true;
   if (!(open && waitingRows.length)) return [row];
   return [row].concat(waitingRows.map((w) => waitRow(D, w, hide, false)));
 }
@@ -472,7 +495,7 @@ function waitRow(D, w, hide, named, confirm) {
 }
 const rowsOf = (D, ts, hide, o) => ts.reduce((acc, t) => acc.concat(taskRow(D, t, hide, o)), []);
 const sec = (D, title, ts, hide, o) => ({ title: title, count: String(ts.length), rows: rowsOf(D, ts, hide, o) });
-const nonEmpty = (xs) => xs.filter((s) => s.rows.length > 0);
+const nonEmpty = (xs) => xs.filter((s) => s.rows.length > 0 || s.core);
 const dueKey = (D, t) => (D.X[t.id].due || '9999') + ' ' + (t.time || '99');
 const byDue = (D) => (a, b) => (dueKey(D, a) < dueKey(D, b) ? -1 : dueKey(D, a) > dueKey(D, b) ? 1 : 0);
 function go(tab, extra) { return () => { Object.assign(S.ui, { tab: tab, detail: '', ev: '', picker: '', filterOpen: false, toast: null, buyFocus: '' }, extra || {}); save(); render(); }; }
@@ -498,34 +521,140 @@ function rangeModel(D) {
   }
   return { ids: ids, sections: sections, from: addDays(D.today, r[2]), to: addDays(D.today, r[2] + r[1] - 1) };
 }
+/* ---------- Today: the recommendation ---------- */
+
+// The controls (place, laptop, domain) and the day's ticks are kept per device. A manual place holds until the date changes.
+const dayNow = () => { const t = todayISO(); if (S.day.date !== t) S.day = { date: t, ticks: [], stamp: '', dirty: false }; return S.day; };
+const ticked = (k) => dayNow().ticks.indexOf(k) >= 0;
+function tickToggle(k) {
+  const d = dayNow(), i = d.ticks.indexOf(k);
+  if (i >= 0) d.ticks.splice(i, 1); else d.ticks.push(k);
+  // The sheet keeps the ticks with the latest stamp, so two ticks in one millisecond still get stamps in order.
+  let st = new Date().toISOString();
+  if (d.stamp && st <= d.stamp) st = new Date(Date.parse(d.stamp) + 1).toISOString();
+  d.stamp = st; d.dirty = true; save(); queueSync();
+}
+/** Whether the core shows today: Settings, Core days is Daily, or day names such as Mon-Sat or Mon, Wed, Fri. Text that cannot be read means daily. */
+function coreDay(D) {
+  const txt = String(S.settings.coreDays || '').trim().toLowerCase(), names = DAYS.map((d) => d.toLowerCase()), on = {};
+  let daily = !txt;
+  const idx = (w) => names.indexOf(w.slice(0, 3));
+  txt.split(',').forEach((part) => {
+    const p = part.trim();
+    if (!p) return;
+    let m;
+    if (/^(daily|every ?day)$/.test(p)) daily = true;
+    else if ((m = /^([a-z]{3})[a-z]*\s*[-–]\s*([a-z]{3})[a-z]*$/.exec(p)) && idx(m[1]) >= 0 && idx(m[2]) >= 0) { for (let k = idx(m[1]); ; k = (k + 1) % 7) { on[k] = true; if (k === idx(m[2])) break; } }
+    else if (/^[a-z]{3}[a-z]*$/.test(p) && idx(p) >= 0) on[idx(p)] = true;
+    else daily = true;
+  });
+  return daily || !Object.keys(on).length || !!on[dayOf(D.today)];
+}
+/** Today's timed events by the clock: the ones under way now and the next one. An event without an end counts as one hour. */
+function eventsNow(D) {
+  const n = new Date(), nowM = n.getHours() * 60 + n.getMinutes(), timed = S.events.filter((e) => e.date === D.today && e.time).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
+  const endM = (e) => (e.end && minsOf(e.end) > minsOf(e.time) ? minsOf(e.end) : minsOf(e.time) + 60);
+  return { under: timed.filter((e) => minsOf(e.time) <= nowM && nowM < endM(e)), next: timed.filter((e) => minsOf(e.time) > nowM)[0] || null };
+}
+const posOf = (t) => { const v = String(t.pos == null ? '' : t.pos).trim(), x = Number(v); return v !== '' && isFinite(x) ? x : null; };
+const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function todayModel(D) {
-  const X = D.X, pool = D.heads.concat(D.buysOpen.filter((t) => !!t.date || t.tier === 'Prio'));
+  const X = D.X, C = S.ctl, today = D.today, pool0 = D.heads.concat(D.buysOpen.filter((t) => !!t.date || t.tier === 'Prio'));
+  if (C.place && C.day !== today) C.place = '';
+  // Fixed events: today's events and timed tasks, as the timeline always showed them.
   const timedTasks = S.tasks.filter((t) => !D.closed(t) && isTimed(D, t));
   const skip = {};
   timedTasks.forEach((t) => { skip[t.id] = true; });
-  const evs = S.events.filter((e) => e.date === D.today);
+  const evs = S.events.filter((e) => e.date === today);
   const items = evs.map((e) => ({ k: e.time || '', row: eventRow(e) }))
     .concat(timedTasks.map((t) => ({ k: t.time, rows: D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { chain: true, wrap: true, skip: skip }) })));
   items.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
   const timeline = items.reduce((acc, it) => acc.concat(it.rows || [it.row]), []);
-  const sorter = byDue(D);
-  const anyToday = pool.filter((t) => !isTimed(D, t) && !!X[t.id].due && X[t.id].due <= D.today).sort(sorter);
-  const isSoon = (t) => !!X[t.id].due && X[t.id].due > D.today && X[t.id].due <= D.limit;
-  const soon = pool.filter((t) => !isTimed(D, t) && isSoon(t)).sort(sorter);
-  const prio = pool.filter((t) => !isTimed(D, t) && !(X[t.id].due && X[t.id].due <= D.today) && !isSoon(t) && X[t.id].etier === 'Prio');
+  // Where the owner is, and where the day is heading.
+  const ev = eventsNow(D), evLoc = ((ev.under.filter((e) => norm(e.loc))[0] || {}).loc || '').trim();
+  const auto = evLoc ? 'out' : 'home', place = C.place || auto;
+  const showCore = coreDay(D), core = showCore ? (S.settings.core || []) : [], anytime = showCore ? (S.settings.anytime || []) : [];
+  const nextI = core.map((s, i) => i).filter((i) => !ticked('c' + i))[0], outing = nextI != null && !!core[nextI].place;
+  const heading = (outing ? core[nextI].place : ((ev.under.filter((e) => norm(e.loc))[0] || ev.under[0] || ev.next || {}).loc || '')).trim(), hN = norm(heading);
+  const isAt = (t, h) => norm(t.place) === h || norm(t.pair) === h;
+  const fits = (t) => {
+    if (C.dom && t.dom !== C.dom) return false;
+    if (t.wh === 'Phone') return true;
+    if (t.wh === 'Desk') return !!C.laptop;
+    if (t.wh === 'Home') return place === 'home';
+    return (place === 'out' || outing) && (!hN || isAt(t, hN));
+  };
+  // Due today, with the any-time items of the core.
+  const sorter = byDue(D), anyToday = pool0.filter((t) => !isTimed(D, t) && !!X[t.id].due && X[t.id].due <= today).sort(sorter);
+  const here = {};
+  timedTasks.concat(anyToday).forEach((t) => { here[t.id] = true; });
+  // The order: a place being visited, then lifted soft dates, then the tier as shown (a boundary), then the saved position, then tasks nobody has placed.
+  // With no position anywhere (no assistant has ranked anything) there are no New marks and the app's own order holds.
+  const ranked = S.tasks.some((t) => t.status === 'open' && posOf(t) != null);
+  const isNew = (t) => ranked && !String(t.assessed || '').trim();
+  const targets = [hN, norm(evLoc)].filter(Boolean), RANK = { Prio: 0, Active: 1, Archived: 2 };
+  const lifted = (t) => !!t.soft && today >= addDays(t.soft, -(parseInt(t.lead, 10) || 0));
+  const cls = (t) => (targets.some((h) => isAt(t, h)) ? 0 : lifted(t) ? 1 : 2);
+  const base = (a, b) => {
+    const pa = posOf(a), pb = posOf(b);
+    if (pa != null && pb != null) return (pa - pb) || cmpStr(a.created, b.created);
+    if (pa != null) return -1;
+    if (pb != null) return 1;
+    return ranked ? cmpStr(b.created, a.created) : cmpStr(dueKey(D, a), dueKey(D, b)) || cmpStr(a.created, b.created);
+  };
+  // A unit is a task or a group; a group is placed by its best member, and takes the best tier among its members.
+  const keyOf = (t) => ({ best: t, tier: RANK[X[t.id].etier] });
+  const cmpU = (a, b) => { const ca = cls(a.best), cb = cls(b.best); return (ca - cb) || (ca === 1 && a.best.soft !== b.best.soft ? cmpStr(a.best.soft, b.best.soft) : 0) || (a.tier - b.tier) || base(a.best, b.best); };
+  const cmp = (a, b) => cmpU(keyOf(a), keyOf(b));
+  const cand = D.heads.concat(D.buysOpen).filter((t) => !here[t.id]), picked = cand.filter((t) => t.pick === today).sort(cmp);
+  const rest = cand.filter((t) => t.pick !== today), fit = rest.filter(fits), notFit = rest.filter((t) => !fits(t));
+  // Groups are made before the top section is cut: a Label first, then Out tasks of one Place. New and picked tasks stay single.
+  // A New task that is not shown as Prio never enters the top section and leads the pool; a Prio task is always eligible.
+  const lead = (t) => isNew(t) && X[t.id].etier !== 'Prio', plain = fit.filter((t) => !lead(t)), used = {}, units = [];
+  const group = (key, title, kind, ms) => { ms.sort(cmp); ms.forEach((m) => { used[m.id] = true; }); units.push({ key: key, title: title, kind: kind, members: ms, best: ms[0], tier: Math.min.apply(null, ms.map((m) => RANK[X[m.id].etier])) }); };
+  const bucket = (ts, keyOf) => { const b = {}; ts.forEach((t) => { const k = keyOf(t); if (k) (b[k] = b[k] || []).push(t); }); return b; };
+  const byLabel = bucket(plain, (t) => norm(t.label));
+  Object.keys(byLabel).forEach((k) => { if (byLabel[k].length >= 2) group('l:' + k, String(byLabel[k][0].label).trim() + ' · ' + byLabel[k].length, 'Label', byLabel[k]); });
+  const byPlace = bucket(plain.filter((t) => !used[t.id] && t.wh === 'Out'), (t) => norm(t.place));
+  Object.keys(byPlace).forEach((k) => { if (byPlace[k].length >= 2) group('p:' + k, placeStr(byPlace[k][0]) + ' · ' + pl(byPlace[k].length, 'item', 'items'), 'Place', byPlace[k]); });
+  plain.filter((t) => !used[t.id]).forEach((t) => units.push({ task: t, best: t, members: [t], tier: RANK[X[t.id].etier] }));
+  units.sort(cmpU);
+  const eligible = (u) => u.members.some((t) => X[t.id].etier !== 'Archived');
+  const topN = parseInt(S.settings.top, 10) > 0 ? parseInt(S.settings.top, 10) : 3, top = [];
+  units.forEach((u) => { if (top.length < topN && eligible(u)) top.push(u); });
+  const newOnes = fit.filter(lead).sort((a, b) => cmpStr(b.created, a.created)).map((t) => ({ task: t, best: t, members: [t] }));
+  const poolUnits = newOnes.concat(units.filter((u) => top.indexOf(u) < 0));
+  // Rows.
+  const o = { chain: true, wrap: true, skip: skip, pin: true, isNew: isNew };
+  const unitRows = (u) => {
+    if (u.task) return taskRow(D, u.task, '', o);
+    const open = !!S.ui.open['g:' + u.key];
+    return [{ kind: 'group', id: 'g:' + u.key, title: u.title, m1: u.kind, open: open }].concat(open ? u.members.reduce((acc, t) => acc.concat(taskRow(D, t, '', Object.assign({ kid: true }, o))), []) : []);
+  };
+  const pickedUnits = picked.map((t) => ({ task: t }));
+  const flat = (us) => us.reduce((acc, u) => acc.concat(unitRows(u)), []);
   const ids = {};
-  timedTasks.concat(anyToday, prio, soon).forEach((t) => { ids[t.id] = true; });
-  const restActive = D.heads.filter((t) => !ids[t.id] && X[t.id].etier === 'Active').length, restArch = D.heads.filter((t) => !ids[t.id] && X[t.id].etier === 'Archived').length;
+  timedTasks.concat(anyToday, picked, fit).forEach((t) => { ids[t.id] = true; });
+  // Everything else: open tasks that do not fit, then the ones that wait for an earlier step.
+  const wait = D.waiting.filter((t) => !skip[t.id]), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
+  const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'hide' : 'show', () => { S.ui.open.else = !elseOpen; render(); })]
+    .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
   const guessN = D.heads.concat(D.waiting, D.buysOpen).filter((t) => t.guessed).length, w = wide();
   const also = [];
-  if (restActive && !w) also.push(linkRow(pl(restActive, 'more Active task', 'more Active tasks'), 'open View', go('view', { group: 'tier', filter: {} })));
-  if (restArch && !w) also.push(linkRow(restArch + ' Archived · when convenient', 'open View', go('view', { group: 'tier', filter: {} })));
   if (D.buysOpen.length) also.push(linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy')));
   if (guessN) also.push(linkRow(pl(guessN, 'task has', 'tasks have') + ' guessed traits', 'review', go(w ? 'today' : 'view', { group: 'tier', filter: { guess: ['Guessed'] } })));
-  const o = { chain: true, wrap: true, skip: skip };
-  return { ids: ids, sections: nonEmpty([
+  const tick = (id, title, m1, n) => ({ kind: 'tick', id: id, title: title, m1: m1, n: n, on: ticked(id) });
+  const cItems = core.map((x, i) => tick('c' + i, x.t, x.place, i + 1)), aItems = anytime.map((x, i) => tick('a' + i, x, '', 0));
+  const coreRows = cItems.concat(cItems.length && S.settings.divider ? [{ kind: 'label', title: S.settings.divider }] : [], aItems);
+  const dueRows = rowsOf(D, anyToday, 'tier', { chain: true, wrap: true, skip: skip });
+  const doneN = cItems.concat(aItems).filter((c) => c.on).length, coreMin = !!S.ui.coreMin;
+  return { ids: ids, ctl: { place: place, manual: !!C.place, laptop: !!C.laptop, dom: C.dom || '', heading: heading }, sections: nonEmpty([
     { title: 'Timeline', count: String(evs.length + timedTasks.length), rows: timeline },
-    sec(D, 'Anytime today', anyToday, 'tier', o), sec(D, 'Prio', prio, 'tier', o), sec(D, 'Next two days', soon, 'tier', o),
+    { title: 'Core', count: '', core: coreRows.length ? { open: !coreMin, n: doneN, m: coreRows.filter((r) => r.kind === 'tick').length } : null, rows: coreMin ? [] : coreRows },
+    { title: 'Due today', count: String(dueRows.length), rows: dueRows },
+    { title: 'Next up', count: String(pickedUnits.length + top.length), rows: flat(pickedUnits.concat(top)) },
+    { title: 'Also fits', count: String(poolUnits.length), rows: flat(poolUnits) },
+    { title: 'Everything else', count: String(elseN), rows: elseRows },
     { title: 'Also open', count: '', rows: also }]) };
 }
 const TITLES = { Archived: 'Archived · when convenient', Phone: 'Phone · online', Desk: 'Desk · online', Home: 'Home · physical', Out: 'Out · physical' };
@@ -633,6 +762,7 @@ function skipRoutine(r) {
 /* ---------- drawing ---------- */
 
 const CHECK = '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5"/></svg>';
+const PIN = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="FILL" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6z"/><path d="M12 14v6"/></svg>';
 const XICON = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 const PLUS = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const ICON = {
@@ -649,13 +779,18 @@ function rowHtml(r, ed) {
   const inner = (r.when ? '<span class="when' + (r.hot ? ' hot' : '') + '">' + esc(r.when) + '</span>' : '')
     + (ed ? '<input id="' + ed.id + '" class="rowin" type="text" data-i="' + ed.i + '" value="' + esc(r.title) + '" aria-label="Title" autocomplete="off">' : '<span class="ttl">' + esc(r.title) + '</span>')
     + (r.m2 ? '<span class="m2"><i></i><span>' + esc(r.m2) + ' ·&nbsp;</span></span>' : '') + '<span class="m1">' + esc(r.m1) + '</span>';
-  const cls = 'row' + (r.kind === 'wait' ? ' wait' : '') + (r.wrap ? ' wrap' : '') + (r.done || r.dropped ? ' off' : '') + (r.guessed ? ' gss' : '') + (r.m2 ? '' : ' nom2');
+  const cls = 'row' + (r.kind === 'wait' ? ' wait' : '') + (r.wrap ? ' wrap' : '') + (r.done || r.dropped ? ' off' : '') + (r.guessed ? ' gss' : '') + (r.kid ? ' kid' : '') + (r.m2 ? '' : ' nom2');
   if (S.ui.selecting && (r.kind === 'task' || r.kind === 'wait')) {
     const on = !!S.ui.sel[r.id];
     return '<div class="' + cls + (on ? ' picked' : '') + '">' + barHtml(r) + '<button type="button" class="lead" data-a="sel" data-id="' + esc(r.id) + '" role="checkbox" aria-checked="' + on + '" aria-label="' + esc('Select: ' + r.title) + '"><i class="box' + (on ? ' on' : '') + '">' + CHECK + '</i></button>'
       + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '">' + (r.moreOpen ? 'Hide' : '+' + r.more) + '</button>' : '')
       + '<button type="button" class="body" data-a="sel" data-id="' + esc(r.id) + '" tabindex="-1">' + inner + '</button></div>';
   }
+  if (r.kind === 'tick') return '<div class="' + cls + (r.on ? ' off' : '') + '"><button type="button" class="lead" data-a="tick" data-id="' + esc(r.id) + '" aria-pressed="' + r.on + '" aria-label="' + esc((r.on ? 'Mark as not done: ' : 'Mark as done: ') + r.title) + '"><i class="ring ' + (r.on ? 'done' : '') + '">' + CHECK + '</i></button>'
+    + '<div class="body">' + (r.n ? '<span class="when">' + r.n + '.</span>' : '') + '<span class="ttl">' + esc(r.title) + '</span>' + (r.m1 ? '<span class="m1">' + esc(r.m1) + '</span>' : '') + '</div></div>';
+  if (r.kind === 'label') return '<div class="row rowlab"><div class="body"><span>' + esc(r.title) + '</span></div></div>';
+  if (r.kind === 'group') return '<div class="' + cls + '"><button type="button" class="lead chev' + (r.open ? ' open' : '') + '" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" aria-label="' + esc((r.open ? 'Hide ' : 'Show ') + r.title) + '"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
+    + '<button type="button" class="body" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" tabindex="-1">' + inner + '</button></div>';
   if (r.kind === 'event') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="sq"></i></span><' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '></div>';
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
@@ -663,6 +798,7 @@ function rowHtml(r, ed) {
   return '<div class="' + cls + '">' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
     + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Hide ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Hide' : '+' + r.more) + '</button>' : '')
     + '<' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>'
+    + (r.pin ? '<button type="button" class="pin" data-a="pin" data-id="' + esc(r.id) + '" aria-pressed="' + (r.pin === 'on') + '" aria-label="' + esc((r.pin === 'on' ? 'Picked for today: ' : 'Pick for today: ') + r.title) + '">' + PIN.replace('FILL', r.pin === 'on' ? 'currentColor' : 'none') + '</button>' : '')
     + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
 }
 let CUR = null, INL = false;
@@ -675,9 +811,14 @@ function rowWithDetail(r) {
   const ed = t ? { id: 'dTitle', i: 'title' } : canEdit(e) ? { id: 'eTitle', i: 'evt' } : null;
   return rowHtml(Object.assign({}, r, { title: t ? t.t : e.t }), ed).replace('class="row', 'class="row cur') + '<div class="inl" id="detail">' + (t ? detailInlineHtml(CUR, t) : eventInlineHtml(CUR, e)) + '</div>';
 }
+// The Core is the day's anchor: its own card, a header bar that is the fold button, and a progress bar that stays when it is folded.
+const coreHtml = (s) => '<div class="sec core"><div class="card coreCard"><button type="button" class="corehd" data-a="corefold" aria-expanded="' + s.core.open + '"><span class="ct">Core</span><span class="cn">' + s.core.n + ' of ' + s.core.m + '</span>'
+  + '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
+  + '<div class="prog" role="progressbar" aria-label="Core progress" aria-valuemin="0" aria-valuemax="' + s.core.m + '" aria-valuenow="' + s.core.n + '"><i style="width:' + Math.round(100 * s.core.n / s.core.m) + '%"></i></div>' + s.rows.map(rowWithDetail).join('') + '</div></div>';
 const secsHtml = (secs) => secs.map((s) => {
+  if (s.core) return coreHtml(s);
   const ids = S.ui.selecting ? s.rows.filter((r) => (r.kind === 'task' || r.kind === 'wait') && r.id).map((r) => r.id) : [];
-  return '<div class="sec"><div class="sh"><h2>' + esc(s.title) + '</h2><span>' + esc(s.count) + (ids.length ? ' <button type="button" class="selall" data-a="selsec" data-v="' + esc(ids.join(',')) + '">' + (ids.every((id) => S.ui.sel[id]) ? 'None' : 'All') + '</button>' : '') + '</span></div><div class="card">' + s.rows.map(rowWithDetail).join('') + '</div></div>';
+  return '<div class="sec"><div class="sh"><h2>' + esc(s.title) + '</h2><span>' + esc(s.count) + (ids.length ? ' <button type="button" class="selall" data-a="selsec" data-v="' + esc(ids.join(',')) + '">' + (ids.every((id) => S.ui.sel[id]) ? 'None' : 'All') + '</button>' : '') + '</span></div>' + (s.rows.length ? '<div class="card">' + s.rows.map(rowWithDetail).join('') + '</div>' : '') + '</div>';
 }).join('');
 const emptyHtml = (text, clear) => '<div class="empty"><span>' + esc(text) + '</span>' + (clear ? '<button type="button" class="btn sm" data-a="clearf">Clear filters</button>' : '') + '</div>';
 function sugHtml(D) {
@@ -697,9 +838,17 @@ function viewCtlHtml(V) {
   }
   return h;
 }
-function headerHtml(title, sub) {
+/** One row of menus: the days shown, and for Today where the owner is, whether a laptop is at hand, and which domain. */
+function todayCtlHtml(C) {
+  const sel = (k, label, opts, cur) => '<select data-c="' + k + '" aria-label="' + label + '">' + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
+  let h = sel('trange', 'Days shown', Object.keys(RANGES).map((k) => [k, RANGES[k][0]]), RANGES[S.ui.range] ? S.ui.range : 'today');
+  if (C) h += sel('tplace', 'Where you are', [['auto', (C.place === 'out' ? 'Out' : 'Home') + ' (auto)'], ['home', 'Home'], ['out', 'Out']], C.manual ? C.place : 'auto')
+    + sel('tlaptop', 'Laptop', [['on', 'Laptop'], ['off', 'No laptop']], C.laptop ? 'on' : 'off') + sel('tdom', 'Domain', [['', 'All'], ['Work', 'Work'], ['Personal', 'Personal'], ['Admin', 'Admin']], C.dom);
+  return '<div class="ctl tctl">' + h + '</div>';
+}
+function headerHtml(title, sub, refresh) {
   const n = Object.keys(S.ui.sel).length;
-  return '<div class="hdr"><h1>' + esc(S.ui.selecting ? n + ' selected' : title) + '</h1><span class="sub">' + esc(sub) + '</span><button type="button" class="selb' + (S.ui.selecting ? ' on' : '') + '" data-a="selmode" aria-pressed="' + !!S.ui.selecting + '">' + (S.ui.selecting ? 'Cancel' : 'Select') + '</button><button type="button" class="stat' + (S.err ? ' bad' : '') + '" data-a="settings">' + esc(statusWord()) + '</button></div>';
+  return '<div class="hdr"><h1>' + esc(S.ui.selecting ? n + ' selected' : title) + '</h1><span class="sub">' + esc(sub) + '</span>' + (refresh ? '<button type="button" class="selb" data-a="refresh">Refresh</button>' : '') + '<button type="button" class="selb' + (S.ui.selecting ? ' on' : '') + '" data-a="selmode" aria-pressed="' + !!S.ui.selecting + '">' + (S.ui.selecting ? 'Cancel' : 'Select') + '</button><button type="button" class="stat' + (S.err ? ' bad' : '') + '" data-a="settings">' + esc(statusWord()) + '</button></div>';
 }
 function bulkHtml() {
   const n = Object.keys(S.ui.sel).length, dis = n ? '' : ' disabled';
@@ -738,12 +887,12 @@ function statusWord() {
 function mainHtml(D) {
   const tab = S.ui.tab, w = wide(), dateText = DAYS[new Date().getDay()] + ', ' + fmtDay(D.today);
   const ranged = S.ui.range !== 'today' && !!RANGES[S.ui.range], T = ranged ? rangeModel(D) : todayModel(D);
-  const rangeCtl = '<div class="ctl"><div class="segs" role="group" aria-label="Days shown">' + Object.keys(RANGES).map((k) => '<button type="button" class="' + ((ranged ? S.ui.range : 'today') === k ? 'on' : '') + '" data-a="range" data-v="' + k + '" aria-pressed="' + ((ranged ? S.ui.range : 'today') === k) + '">' + RANGES[k][0] + '</button>').join('') + '</div></div>';
+  const menus = todayCtlHtml(ranged ? null : T.ctl);
   const planTitle = ranged ? RANGES[S.ui.range][0] : 'Today', planSub = ranged ? (T.from === T.to ? DAYS[dayOf(T.from)] + ', ' + fmtDay(T.from) : fmtDay(T.from) + ' to ' + fmtDay(T.to)) : dateText;
   const planBody = ranged ? (T.sections.length ? secsHtml(T.sections) : emptyHtml('Nothing is scheduled or due in this range.')) : null;
   if (w && (tab === 'today' || tab === 'view')) {
     const V = viewModel(D, T.ids);
-    return { title: planTitle, sub: planSub, html: '<div class="cols"><div class="col" style="flex:0 1 ' + S.ui.split + '%"><h2 class="coltitle">' + (ranged ? 'Plan' : 'Today\'s plan') + '</h2>' + rangeCtl + (ranged ? planBody : sugHtml(D) + secsHtml(T.sections)) + '</div>'
+    return { title: planTitle, sub: planSub, html: '<div class="cols"><div class="col" style="flex:0 1 ' + S.ui.split + '%"><h2 class="coltitle">' + (ranged ? 'Plan' : 'Today\'s plan') + '</h2>' + menus + (ranged ? planBody : sugHtml(D) + secsHtml(T.sections)) + '</div>'
       + '<div class="split" role="separator" aria-orientation="vertical" aria-label="Drag to change the column widths" tabindex="0" title="Drag to change the column widths"></div><div class="col wide"><h2 class="coltitle">View</h2>' + viewCtlHtml(V) + '<p class="note">' + esc(V.note) + '</p>' + (V.empty ? emptyHtml(V.emptyText, V.fCount > 0) : '') + '<div id="lists">' + secsHtml(V.sections) + '</div></div>' + detailCol(D) + '</div>' };
   }
   if (tab === 'view') {
@@ -759,8 +908,8 @@ function mainHtml(D) {
     const find = '<div class="find"><label for="q">Search</label><input id="q" class="fld" type="search" data-i="q" value="' + esc(S.ui.q) + '" autocomplete="off"></div>';
     return { title: 'All', sub: allModel(D).sub, html: w ? '<div class="cols"><div class="col wide">' + find + '<div id="lists" class="col">' + allListsHtml(D) + '</div></div>' + detailCol(D) + '</div>' : '<div class="col">' + find + '<div id="lists" class="col">' + allListsHtml(D) + '</div></div>' };
   }
-  if (ranged) return { title: planTitle, sub: planSub, html: '<div class="col">' + rangeCtl + planBody + '</div>' };
-  return { title: 'Today', sub: dateText, html: '<div class="col">' + rangeCtl + sugHtml(D) + (S.tasks.length || S.events.length ? secsHtml(T.sections) : emptyHtml(S.conn.url ? 'Nothing here yet. Tap + to add a task.' : 'Nothing here yet. Tap + to add a task, and paste the connection code in Settings to sync.')) + '</div>' };
+  if (ranged) return { title: planTitle, sub: planSub, html: '<div class="col">' + menus + planBody + '</div>' };
+  return { title: 'Today', sub: dateText, html: '<div class="col">' + menus + sugHtml(D) + (S.tasks.length || S.events.length ? secsHtml(T.sections) : emptyHtml(S.conn.url ? 'Nothing here yet. Tap + to add a task.' : 'Nothing here yet. Tap + to add a task, and paste the connection code in Settings to sync.')) + '</div>' };
 }
 function allListsHtml(D) { const A = allModel(D); return (A.empty ? emptyHtml(A.emptyText) : '') + secsHtml(A.open) + secsHtml(A.closed); }
 const eventOf = () => S.events.filter((e) => e.key === S.ui.ev)[0] || null;
@@ -804,6 +953,14 @@ function eventHtml(D, e) {
 }
 function detailCol() { return ''; }
 
+/** What the assistant saved about a task, read-only and only when present: the reason, the place it pairs with, and the soft date. */
+function recHtml(t) {
+  const L = [];
+  if (t.why) L.push('Reason: ' + t.why);
+  if (t.pair) L.push('Pairs with: ' + t.pair);
+  if (t.soft) { const n = parseInt(t.lead, 10); L.push('Soft date ' + fmtDay(t.soft) + (isNaN(n) ? '' : ', lead ' + pl(n, 'day', 'days'))); }
+  return L.length ? '<div class="rec">' + L.map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>' : '';
+}
 function detailHtml(D, t) {
   const x = D.X[t.id], pk = S.ui.picker, done = t.status === 'done', dropped = t.status === 'dropped';
   const info = [];
@@ -830,7 +987,7 @@ function detailHtml(D, t) {
   let h = (inl ? ''
     : '<div class="dhead"><button type="button" class="lead" data-a="dflip" aria-label="' + (done ? 'Mark as not done' : 'Mark as done') + '"><i class="ring' + (done ? ' done' : '') + '">' + CHECK.replace('width="10" height="10"', 'width="12" height="12"') + '</i></button>'
     + '<textarea id="dTitle" aria-label="Title" rows="' + rows + '" data-i="title">' + esc(t.t) + '</textarea><button type="button" class="xbtn" data-a="close" aria-label="Close the details">' + XICON + '</button></div>')
-    + '<div class="band"><p>' + esc(info.join(' · ')) + '</p>' + (t.guessed && !D.closed(t) ? '<button type="button" class="btn sm" data-a="dconfirm">Looks right</button>' : '') + '</div>'
+    + '<div class="band"><p>' + esc(info.join(' · ')) + '</p>' + (t.guessed && !D.closed(t) ? '<button type="button" class="btn sm" data-a="dconfirm">Looks right</button>' : '') + '</div>' + recHtml(t)
     + '<div class="drow">' + trait('tier', 'Tier', x.etier + (x.auto || x.stepPrio ? ' · auto' : '')) + trait('dom', 'Domain', t.dom) + trait('wh', 'Where', t.buy ? (BUYWH[t.wh] || 'Shop') : t.wh) + '</div>' + picker;
   if (t.wh === 'Out') h += '<div class="lab"><label class="cap" for="dPlace">Place (shop or area)</label><input id="dPlace" class="fld" type="text" data-i="place" value="' + esc(t.place) + '" autocomplete="off"></div>';
   h += '<div class="drow"><div class="lab"><label class="cap" for="dDate">Date</label><input id="dDate" class="fld" type="date" data-c="date" value="' + esc(t.date) + '"></div>'
@@ -871,7 +1028,7 @@ function detailInlineHtml(D, t) {
     const list = cands.filter((k) => D.rootOf(k).id === rootId).concat(cands.filter((k) => D.rootOf(k).id !== rootId));
     c = '<label class="grow">Waits for <select class="grow" data-c="after">' + opt('', cur, 'Nothing') + list.map((k) => opt(k.id, cur, short(k.t, 70))).join('') + '</select></label>';
   }
-  return '<div class="il">' + a + c + '</div><div class="il">' + b + '</div>'
+  return '<div class="il">' + a + c + '</div><div class="il">' + b + '</div>' + recHtml(t)
     + '<textarea id="dNotes" rows="1" data-i="notes" aria-label="Notes" placeholder="Notes">' + esc(t.notes) + '</textarea>'
     + '<div class="il"><span class="info">' + esc(info.join(' · ') || 'Changes save as you make them.') + '</span>'
     + (t.guessed && !closed ? '<button type="button" class="mini" data-a="dconfirm">Looks right</button>' : '')
@@ -943,7 +1100,7 @@ function render() {
     + '<nav>' + nav('today', 'Today and View', home) + nav('buy', 'Buy', tab === 'buy') + nav('all', 'All', tab === 'all') + '</nav>'
     + '<button type="button" class="btn" data-a="addopen" title="Add task" aria-label="Add task">' + PLUS.replace('width="22" height="22"', 'width="16" height="16"') + '<span class="lbl">Add task</span></button>'
     + '<button type="button" class="stat' + (S.err ? ' bad' : '') + '" data-a="settings" title="' + esc(st) + '" aria-label="' + esc('Sync: ' + st) + '"><i class="dot ' + dot + '"></i><span class="lbl">' + esc(st) + '</span></button></div>'
-    + '<div class="shell">' + headerHtml(M.title, M.sub) + '<div class="main" id="main">' + M.html + '</div>'
+    + '<div class="shell">' + headerHtml(M.title, M.sub, tab === 'today' || (w && tab === 'view')) + '<div class="main" id="main">' + M.html + '</div>'
     + (S.ui.selecting ? bulkHtml() : '') + '<div class="tabs"' + (S.ui.selecting ? ' hidden' : '') + '>' + tabBtn('today', 'Today') + tabBtn('view', 'View') + '<div class="plusw"><button type="button" class="plus" data-a="addopen" aria-label="Add a task">' + PLUS + '</button></div>' + tabBtn('buy', 'Buy') + tabBtn('all', 'All') + '</div></div>'
     + toastHtml();
   if (t && !w) h += '<button type="button" class="scrim" data-a="close" aria-label="Close the details"></button><div class="sheet tall" id="detail" role="dialog" aria-label="Task details">' + detailHtml(D, t) + '</div>';
@@ -1037,7 +1194,12 @@ const ACT = {
   open(el) { Object.assign(S.ui, { detail: wide() && S.ui.detail === el.dataset.id ? '' : el.dataset.id, ev: '', picker: '', afterQ: '', adding: false, toast: null }); },
   ev(el) { Object.assign(S.ui, { ev: wide() && S.ui.ev === el.dataset.id ? '' : el.dataset.id, evScope: 'one', detail: '', picker: '', adding: false, toast: null }); },
   evscope(el) { setScope(el.dataset.v); },
-  range(el) { S.ui.range = RANGES[el.dataset.v] ? el.dataset.v : 'today'; },
+  corefold() { S.ui.coreMin = !S.ui.coreMin; save(); },
+  refresh() { if (S.conn.url && navigator.onLine) sync(); },
+  tick(el) { tickToggle(el.dataset.id); },
+  grp(el) { S.ui.open[el.dataset.id] = !S.ui.open[el.dataset.id]; },
+  // A pick is not an edit: the task syncs with the stamp it had, so the sheet does not list it as Edited.
+  pin(el) { const t = taskById(el.dataset.id); if (!t) return; t.pick = t.pick === todayISO() ? '' : todayISO(); S.dirty[t.id] = true; save(); queueSync(); },
   close() { Object.assign(S.ui, { detail: '', ev: '', picker: '', afterQ: '' }); },
   confirm(el) { const t = taskById(el.dataset.id); if (t) touch(t, { guessed: false }); },
   dconfirm() { const t = taskById(S.ui.detail); if (t) touch(t, { guessed: false }); },
@@ -1122,6 +1284,11 @@ document.addEventListener('change', (e) => {
   const el = e.target, k = el.dataset && el.dataset.c, t = taskById(S.ui.detail);
   if (!k) return;
   if (k === 'bulk') { if (el.value) bulkApply(el.dataset.k, el.value); render(); return; }
+  // The row of menus on Today.
+  if (k === 'trange') { S.ui.range = RANGES[el.value] ? el.value : 'today'; render(); return; }
+  if (k === 'tplace') { S.ctl.place = el.value === 'auto' ? '' : el.value; S.ctl.day = todayISO(); save(); render(); return; }
+  if (k === 'tlaptop') { S.ctl.laptop = el.value !== 'off'; save(); render(); return; }
+  if (k === 'tdom') { S.ctl.dom = el.value; save(); render(); return; }
   const ev = eventOf();
   if (ev && k.slice(0, 2) === 'ev') {
     if (k === 'evscope') { setScope(el.value); render(); return; }
@@ -1183,16 +1350,17 @@ async function sync() {
   sent.forEach((t) => { stamp[t.id] = t.updated; });
   const rd = Object.assign({}, S.rDirty), nr = S.newRules.slice(), evSent = {};
   Object.keys(S.evEdits).forEach((id) => { evSent[id] = JSON.stringify(S.evEdits[id]); });
+  const dn = dayNow(), dSent = dn.dirty ? { date: dn.date, ticks: dn.ticks.slice(), stamp: dn.stamp } : null;
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
   try {
     const res = await fetch(S.conn.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal,
       body: JSON.stringify({ key: S.conn.key, action: 'sync', v: VERSION, tasks: sent, routines: Object.keys(rd).map((id) => ({ id: id, next: rd[id] })), rules: nr,
-        events: Object.keys(evSent).map((k) => JSON.parse(evSent[k])) }) });
+        events: Object.keys(evSent).map((k) => JSON.parse(evSent[k])), day: dSent || undefined }) });
     let j;
     try { j = await res.json(); } catch (e) { throw new Error('The sheet answered with something unexpected. Check the connection code.'); }
     if (!j.ok) throw new Error(j.auth ? 'The key was refused. Paste the connection code again.' : (j.error || 'The sheet refused the request.'));
     if (stale()) return;
-    applySync(j.data, stamp, rd, nr, evSent);
+    applySync(j.data, stamp, rd, nr, evSent, dSent);
     S.err = '';
   } catch (e) {
     if (!stale()) S.err = e.name === 'AbortError' ? 'The sheet took too long to answer.' : !navigator.onLine ? 'This device is offline.' : e.name === 'TypeError' ? 'The web app did not answer. Check that the code starts with the Web app URL from Deploy > Manage deployments and that its access is Anyone.' : (e.message || 'Could not reach the sheet.');
@@ -1201,7 +1369,8 @@ async function sync() {
     if (!stale()) { save(); softRender(); if (again && !S.err) queueSync(); }
   }
 }
-function applySync(d, stamp, rd, nr, evSent) {
+const ORDER = ['pos', 'why', 'pair', 'soft', 'lead', 'assessed'];
+function applySync(d, stamp, rd, nr, evSent, dSent) {
   const local = {};
   S.tasks.forEach((t) => { local[t.id] = t; });
   const seen = {}, out = [];
@@ -1209,7 +1378,9 @@ function applySync(d, stamp, rd, nr, evSent) {
     seen[srv.id] = true;
     const mine = local[srv.id];
     // A task changed on this device while the request was in flight stays as it is here and goes up at the next sync.
-    if (mine && S.dirty[srv.id] && mine.updated !== stamp[srv.id]) { if (srv.eventId && !mine.eventId) mine.eventId = srv.eventId; out.push(mine); return; }
+    // The assistant's order fields come from the sheet only; an older script sends none of them, and none of them keeps the pick made here.
+    if (mine && srv.pick === undefined) srv.pick = mine.pick || '';
+    if (mine && S.dirty[srv.id] && mine.updated !== stamp[srv.id]) { if (srv.eventId && !mine.eventId) mine.eventId = srv.eventId; ORDER.forEach((k) => { if (srv[k] !== undefined) mine[k] = srv[k]; }); out.push(mine); return; }
     delete S.dirty[srv.id];
     out.push(srv);
   });
@@ -1229,6 +1400,10 @@ function applySync(d, stamp, rd, nr, evSent) {
   S.events.forEach((e) => { const x = S.evEdits[e.key]; if (x) ['t', 'date', 'time', 'end'].forEach((f) => { if (x[f] != null) e[f] = x[f]; }); });
   // The event whose details are open keeps them open after it moved to a new day or time.
   if (openEv && !eventOf()) { const again = S.events.filter((e) => e.id === openEv.id && e.date === openEv.date && (e.time || '') === (openEv.time || ''))[0]; S.ui.ev = again ? again.key : ''; }
+  // The ticks of the day: kept when changed here since the request, otherwise the sheet's copy of today replaces ours.
+  const dn = dayNow();
+  if (dSent && dn.stamp === dSent.stamp) dn.dirty = false;
+  if (!dn.dirty && d.day && d.day.date === todayISO()) S.day = { date: d.day.date, ticks: (d.day.ticks || []).slice(), stamp: d.day.stamp || '', dirty: false };
   S.backend = d.version || '';
   S.warn = (d.warn || []).slice();
   if (parseInt(S.backend, 10) !== BACKEND_MAJOR) S.warn.push('The sheet runs script ' + S.backend + ', and this app needs ' + BACKEND_MAJOR + '.x. Paste the current Code.gs into the sheet and publish a new version.');

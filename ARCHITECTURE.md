@@ -34,8 +34,14 @@ A task is a flat record. The sheet's Tasks tab holds one row per task with reada
 | guessed | Unconfirmed traits | True while Domain and Where are still a guess |
 | src, routine | Source, Routine | Where the task came from |
 | created, updated, doneAt | Created, Updated, Done at | ISO timestamps |
+| pos | Position | A number as text, lower first, decimals allowed; blank when unplaced |
+| why | Reason | One line, 300 characters at most |
+| pair | Pairs with | A place or event name |
+| soft, lead | Soft date, Lead days | `yyyy-mm-dd`, and 0 to 60 days before it that the task starts to surface |
+| assessed | Assessed at | ISO stamp of the last saved order row for the task |
+| pick | Picked on | `yyyy-mm-dd` the owner picked the task for; a pick from another day counts as none |
 
-Every column is plain text, so the sheet never reinterprets a date or an ID.
+Every column is plain text, so the sheet never reinterprets a date or an ID. The six keys from `pos` to `assessed` are written only from the Order tab; the app never changes them and the script ignores them in a request. `pick` comes from the app.
 
 Several facts are derived on the device and never stored: whether a task is blocked (any earlier step in its chain is still open), the due date a chain's first step inherits from its later steps, the tier a task is shown at (Prio when it is due within the Prio window, or when a later step is Prio), and online versus physical (from Where).
 
@@ -44,8 +50,8 @@ Several facts are derived on the device and never stored: whether a task is bloc
 The app keeps the full state in `localStorage` and marks each changed task as dirty. A sync is one POST:
 
 ```
-request  { key, action: 'sync', tasks: [changed tasks], routines: [{ id, next }], rules: [{ k, trait, value }], events: [{ id, calId, od, ot, scope?, t?, date?, time?, end? }] }
-reply    { ok, data: { version, now, today, tasks, routines, rules, words: [{ k, trait, value, m }], settings, events, warn } }
+request  { key, action: 'sync', tasks: [changed tasks], routines: [{ id, next }], rules: [{ k, trait, value }], events: [{ id, calId, od, ot, scope?, t?, date?, time?, end? }], day?: { date, ticks, stamp } }
+reply    { ok, data: { version, now, today, tasks, routines, rules, words: [{ k, trait, value, m }], settings, events, day: { date, ticks, stamp }, warn } }
 ```
 
 The script takes a lock, applies each incoming task if its `updated` stamp is newer than the row's (last write wins per task), applies the Inbox and Edits tabs, reconciles calendar blocks, and returns every open task plus tasks closed within the history window. The app replaces its copy with the reply, except for tasks changed on the device while the request was in flight; those keep their local version and go up at the next sync.
@@ -54,7 +60,31 @@ The request is sent as `text/plain` so the browser makes no preflight request, w
 
 Syncs run on launch, when the app returns to the foreground, 1.5 seconds after a change, every 5 minutes while open, and on demand from Settings. A timer in the script runs the Inbox, Edits and calendar steps every 10 minutes, so the sheet stays current while no device is open.
 
+The `day` object holds the ticks of the daily core: tokens such as `c0, c1` for core items and `a0, a1` for any-time items. The app sends it only while it holds ticks the sheet has not seen, and the script keeps the ticks of the latest stamp for that date. The reply's `day` is today's row. The app replaces its ticks with it when it has no unsent ticks and the date is today; a copy of the app from before the order fields, or a sheet script without them, simply sends and receives none of this. The app restarts the day's ticks when the date changes. Each event in the reply also carries `loc`, its location.
+
 A task link that would form a loop is refused by the script and reported in the reply's `warn` list.
+
+## The saved order
+
+Three parties share one ranking. The assistant appends rows to the Order tab (Task ID, Position, Reason, Pairs with, Soft date, Lead days); a blank cell keeps what is stored and a single hyphen clears it. The script applies each row once, never counts it as an edit by the owner, and prepares what the assistant reads next time: Index (the open tasks with their saved order), Changes (new, edited, unblocked and closed tasks, and added, moved or cancelled events), Events (the next seven days of events with a change note) and Day (one row per date: ticks, picks, finished tasks, the outline the assistant named). The Method tab holds the assistant's own rules as free text, and the script never reads it. The app writes only the ticks (Day) and `pick` (Tasks), and sorts offline from the fields that come with each sync, so Today needs no connection to order the day.
+
+## Today
+
+Only the Today tab's today range works this way. Tomorrow, three days and a week keep the plain timeline.
+
+**Controls**, kept per device, are one row of four menus built from the app's existing menu styles. Days shown (Today, Tomorrow, 3 days, Week) is always there; Place, Laptop and Domain show only for Today. Place is Automatic, Home or Out, and while automatic the menu reads for example "Home (auto)". The automatic place is Out while a timed event of today with a location is under way, otherwise Home. A place chosen by hand holds until the date changes. Laptop (Laptop or No laptop) and Domain also persist. The four menus share one line at 390 px, 44 px high on touch screens and compact with a mouse at 900 px and up. Refresh sits in the header beside Select; it orders again at once and, when connected and online, starts a sync.
+
+**Sections**, from the top: the fixed events and timed tasks; the core, a "Due today" section with the tasks due today; the top section; the pool ("Also fits"); and one collapsed row for everything that does not fit or waits. Tasks due today and timed tasks are listed in their own sections and left out of the rest. Buy items are tasks here: they follow the same fit, order, New mark, groups and top section, and "Also open" keeps the link to the Buy tab.
+
+**The core** (Settings, Core, shown when it has items and today is in Core days; unreadable text means daily) is the day's anchor: its own card with an accent border, set apart from the neutral cards around it. The header bar is one full-width button that folds the card down and opens it again (`aria-expanded`, a chevron pointing down when open and right when folded, 44 px high, compact with a mouse at 900 px and up). It holds the title "Core" and the count "n of m", where n and m count the core and any-time items together. Under it a 4 px progress bar (`role="progressbar"`) fills to n of m in the colour of selected states and stays visible when the card is folded; the open or folded choice is kept on the device. Open, the card lists the core items as numbered rows with a tick ring, an outing showing its place in the muted trait position; the divider as a quiet separator row; then the any-time items as unnumbered rows. A ticked row shows the done style and stays tappable to untick. The place of the next unticked outing is the heading place.
+
+**Fit.** A task fits when it is open, not waiting, and passes the Domain menu. Phone always fits; Desk when Laptop is on; Home when the place is Home; Out when the place is Out or an outing is next. An outing is the first unticked core item when it has a place. The heading place is that outing's place, else the location of the timed event under way, else of the next one, else blank. When it is not blank, an Out task fits only if its Place or Pairs with equals it, compared without case. A picked task is shown in the top section whatever its fit.
+
+**Order** in the top section and the pool, in five steps: tasks whose Place or Pairs with equals the heading place or the location of the event under way; lifted tasks (a soft date reached, counting its lead days), earliest soft date first; the tier as shown, Prio then Active then Archived, so tiers are boundaries and a task shown as Prio because it is due within the Prio window counts as Prio; position, as numbers; tasks nobody has placed, newest first. A group takes the best tier among its members. When no open task has a position, no task is marked New and the last step becomes the app's own order: due date, then creation. Otherwise an open task with no Assessed at is New and carries the mark. A New task that is not shown as Prio never enters the top section and leads the pool; a task shown as Prio is always eligible for the top section. The top section takes the first Settings, Top section (tasks) rows that are shown as Prio or have tier Active; picked tasks come first and do not count. The pool takes every other row that fits, Archived included.
+
+**Groups** are made before the top section is cut. Fitting Out tasks that share a Place, two or more, become one row "Place · n items"; fitting tasks of any Where that share a Label become "Label · n". A task is in one group, Label first; picked and New tasks stay single. A group sorts by its best member, can enter the top section when any member can, and opens in place into its tasks. It stays open until the app reloads.
+
+**Pin.** Each row in the top section and the pool has a pin that sets or clears `pick` for today and marks the task for sync without changing `updated`, because a pick is not an edit and the script lists a task as Edited when `updated` is later than its last assessment. The details show the reason, Pairs with and the soft date, read-only, only when present. On a wide screen the tasks listed in Today's plan stay out of View, as before, so View keeps the tasks that do not fit.
 
 ## Guessing traits
 
@@ -117,3 +147,5 @@ The page is fetched network-first with a 3-second budget and falls back to the c
 - Sheet script 1.5.0: the guesser's words (Rules rows with a Match) and the block colours (Settings, Block colours) are read from the sheet.
 - 1.5.1: groundwork for running as a tab inside Team HQ, with nothing to see when the app runs on its own. The service worker deletes only its own old caches; the app stops when a page from another site frames it, and inside a same-site frame it gives up the notch spacing and hides its name; of several copies open in one browser only the newest works, and the others wait behind a cover.
 - 1.6.0: the shared look. The font and colour rules at the top of the stylesheet become a block of style text that is identical in Docket, Ledger and Team HQ, checked by its hash in the tests. Docket looks as before apart from two contrast fixes: field and chip borders are a shade darker in light mode, and the segment track is a shade darker in dark mode.
+- 1.7.0: the recommendation Today. One row of menus for days shown, place, laptop and domain, Refresh in the header, a daily core with ticks, a top section, a pool and one row for what does not fit, groups, a pin that picks a task for today, and the reason, pairing and soft date in the details. The app reads the saved order from the sheet and sorts offline.
+- Sheet script 1.7.0: the Order tab and seven task columns, the Index, Changes, Events, Day and Method tabs, the core and Top settings, and `day` and `loc` in the sync reply.
