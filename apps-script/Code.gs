@@ -9,7 +9,7 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.7.0';
+var VERSION_ = '1.8.0';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
@@ -337,6 +337,7 @@ function applyEdits_(state, touched, warn) {
   sh.getRange(2, 1, last - 1, EDIT_HEAD_.length).getValues().forEach(function (v, i) {
     if ((!s_(v[0]) && !s_(v[1])) || s_(v[3])) return;
     var refuse = function (why) { sh.getRange(i + 2, 4, 1, 2).setValues([['Refused', why]]); };
+    if (/^core$/i.test(s_(v[0]))) { var why = coreEdit_(s_(v[1]), s_(v[2])); if (why) return refuse(why); sh.getRange(i + 2, 4, 1, 2).setValues([['Done', '']]); return; }
     var t = state.byId[s_(v[0])], key = EDIT_FIELDS_[pick_(v[1], Object.keys(EDIT_FIELDS_), '')], val = String(v[2] == null ? '' : v[2]);
     if (!t) return refuse('No task has this ID.');
     if (!key) return refuse('Field must be one of: ' + Object.keys(EDIT_FIELDS_).join(', ') + '.');
@@ -372,6 +373,26 @@ function applyEdits_(state, touched, warn) {
     touched[t.id] = true;
     sh.getRange(i + 2, 4, 1, 2).setValues([['Done', '']]);
   });
+}
+
+/**
+ * An Edits row whose Task ID is Core ticks or unticks an item of today's core, so a "done" said in a chat reaches the sheet like a tick in the app.
+ * Field is Tick or Untick; New value is the item as Settings lists it (with or without its " @ Place"), or its code (c0, a0).
+ * The tick joins today's ticks with a fresh stamp, so the app takes it at its next sync. Returns the reason for a refusal, or ''.
+ */
+function coreEdit_(field, value) {
+  var on = /^tick$/i.test(field), off = /^untick$/i.test(field);
+  if (!on && !off) return 'For Core, Field must be Tick or Untick.';
+  var set = readSettings_(), x = value.toLowerCase(), code = '', m = /^([ca])([0-9]{1,2})$/.exec(x);
+  if (m && +m[2] < (m[1] === 'c' ? set.core.length : set.anytime.length)) code = x;
+  set.core.forEach(function (c, i) { if (!code && (c.t.toLowerCase() === x || (c.place && (c.t + ' @ ' + c.place).toLowerCase() === x))) code = 'c' + i; });
+  set.anytime.forEach(function (a, i) { if (!code && a.toLowerCase() === x) code = 'a' + i; });
+  if (!code) return 'No item of the core or of Any time today is called "' + value + '".';
+  var row = dayRow_(ymd_(new Date())), ticks = row.v[1] ? row.v[1].split(',') : [], k = ticks.indexOf(code);
+  if (on && k < 0) ticks.push(code);
+  if (off && k >= 0) ticks.splice(k, 1);
+  row.v[1] = ticks.join(','); row.v[5] = now_(); saveDay_(row);
+  return '';
 }
 
 /**
@@ -640,6 +661,16 @@ function applyEvents_(edits, warn) {
     } catch (err) { warn.push('Event "' + name + '": ' + (err && err.message ? err.message : err)); }
   });
 }
+/**
+ * The tasks a calendar event stands for: a line "Docket: <ID>, <ID>" in its description links them, so the event is one more view of those tasks
+ * and ticking it in the app closes them. IDs that name no task are left out.
+ */
+function linked_(ev, byId) {
+  var text = String((ev.getDescription && ev.getDescription()) || '').replace(/<br\s*\/?>|<\/(p|div|li)>/gi, '\n').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ');
+  var m = /(^|\n)\s*Docket:\s*([^\n]*)/i.exec(text), out = [];
+  if (m) m[2].split(/[\s,;]+/).forEach(function (x) { if (x && byId[x] && out.indexOf(x) < 0 && out.length < 20) out.push(x); });
+  return out;
+}
 /** Events of the next seven days from the calendars in Settings, without the ones that are a task's own block. */
 function events_(state, warn) {
   var set = readSettings_(), out = [], own = {};
@@ -654,7 +685,7 @@ function events_(state, warn) {
       c.getEvents(from, to).forEach(function (ev) {
         if (own[ev.getId()]) return;
         var all = ev.isAllDayEvent();
-        out.push({ id: ev.getId(), calId: id, t: ev.getTitle(), date: ymd_(all ? ev.getAllDayStartDate() : ev.getStartTime()), time: all ? '' : hm_(ev.getStartTime()), end: all ? '' : hm_(ev.getEndTime()), cal: c.getName(), rec: !!ev.isRecurringEvent(), color: ev.getColor() || '', loc: text_(ev.getLocation(), 200).trim(), made: ev.getDateCreated() ? ev.getDateCreated().toISOString() : '' });
+        out.push({ id: ev.getId(), calId: id, tasks: linked_(ev, state.byId), t: ev.getTitle(), date: ymd_(all ? ev.getAllDayStartDate() : ev.getStartTime()), time: all ? '' : hm_(ev.getStartTime()), end: all ? '' : hm_(ev.getEndTime()), cal: c.getName(), rec: !!ev.isRecurringEvent(), color: ev.getColor() || '', loc: text_(ev.getLocation(), 200).trim(), made: ev.getDateCreated() ? ev.getDateCreated().toISOString() : '' });
       });
     } catch (err) { out.failed = true; warn.push('Calendar "' + (id || 'main') + '": ' + (err && err.message ? err.message : err)); }
   });
@@ -776,7 +807,7 @@ function dayRow_(date) {
 }
 function saveDay_(d) { d.sh.getRange(d.r, 1, 1, DAY_HEAD_.length).setValues([d.v]); }
 /**
- * The phone's ticks for a date are kept when their stamp is the latest seen. Today's row also lists the tasks picked for today and those finished today.
+ * The phone's ticks for a date replace the row's when their stamp is the latest seen; older ones only add ticks. Today's row also lists the tasks picked for today and those finished today.
  * Returns today's row as the sync reply carries it.
  */
 function dayStep_(incoming, state) {
@@ -785,6 +816,11 @@ function dayStep_(incoming, state) {
     var ticks = [], stamp = text_(incoming.stamp, 30).trim(), row = dayRow_(date);
     (Array.isArray(incoming.ticks) ? incoming.ticks : []).forEach(function (x) { x = s_(x); if (/^[a-z][0-9]{1,2}$/.test(x) && ticks.indexOf(x) < 0 && ticks.length < 20) ticks.push(x); });
     if (row.fresh || stamp > row.v[5]) { row.v[1] = ticks.join(','); row.v[5] = stamp; saveDay_(row); }
+    else {
+      // Older than what the sheet holds (a tick sent through the Edits tab, or another device): its ticks join the row and unticks wait for a newer stamp.
+      var have = row.v[1] ? row.v[1].split(',') : [], add = ticks.filter(function (x) { return have.indexOf(x) < 0; });
+      if (add.length) { row.v[1] = have.concat(add).join(','); saveDay_(row); }
+    }
   }
   var day = dayRow_(today), picked = [], finished = [];
   state.list.forEach(function (t) {

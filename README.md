@@ -14,6 +14,7 @@ The data lives in a Google Sheet that you own. The app keeps a full copy on each
 - **Select** ticks several tasks so one choice changes all of them: tier, domain, where, date, done or dropped, with Undo.
 - Routines come due as suggestions to accept or skip. They never add tasks by themselves.
 - A task with a date and a time can block that time on Google Calendar. Moving the event moves the task. Blocks can take a colour by where and domain, set in the Settings tab (Block colours).
+- A calendar event can stand for tasks: a line `Docket: <ID>, <ID>` in its description links them. Ticking an event with one task closes that task; an event with several opens them under it to tick one by one. The tasks keep their own rows too.
 - The plan can be read for today, tomorrow, three days or a week. A calendar event opens its details in the app, where its title, day and times can be changed; the change goes to Google Calendar at the next sync. A repeating event offers **This event** or **All events**. Moving the times of all events needs one extra step in the script editor: **Services > Google Calendar API > Add**, then a new deployment version.
 
 ## Set up
@@ -43,7 +44,7 @@ The app updates by itself the next time it opens with signal. When `apps-script/
 | Rules | Keyword, trait, value, origin and match. With Match blank, the keyword counts anywhere in a title and the longest one found wins; corrections made in the app land here. Rows with a Match are the words the app guesses from: `word` (a whole word, with an ending such as -s, -ed or -ing), `start` (the same, as the title's first word only) or `buy` (a whole word in a Buy item, where Phone means order online). A blank-Match row outranks any word. |
 | Settings | Calendars to show, the calendar that receives blocks, the day counts the app uses, the two Reminders list names, and Block colours (such as `Out=1, Work=2`: Where or Domain names with a Google Calendar colour ID, first fit wins). The Today rows are Core (items separated by commas; `Name @ Place` is an outing), Core divider, Any time today, Core days (`Daily`, or names such as `Mon-Sat`) and Top section (tasks). |
 | Inbox | Rows added here become tasks at the next sync or within 10 minutes. An assistant or a script can write here without touching the Tasks tab. A row can switch on a calendar block and its length; the new task's ID is written back next to the row. |
-| Edits | Task ID, field and new value. Each row is applied once and marked Done or Refused with a reason. |
+| Edits | Task ID, field and new value. Each row is applied once and marked Done or Refused with a reason. A row with Task ID `Core`, Field `Tick` or `Untick` and the item's name ticks the day's core from outside the app. |
 | Browse | A readable copy of the open tasks, rewritten after each change. |
 | Order | Rows an assistant appends to rank tasks: Task ID, Position, Reason, Pairs with, Soft date, Lead days. A blank cell keeps the stored value, a single hyphen clears it. A row with Task ID `Outline` names the day's tasks in its Reason cell. Each row is applied once and marked Done or Refused with a note. |
 | Index | A copy of the open tasks with their saved order, rewritten after each change, for the assistant to read. |

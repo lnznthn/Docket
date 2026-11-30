@@ -309,7 +309,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.7.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.8.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -501,6 +501,24 @@ const byDue = (D) => (a, b) => (dueKey(D, a) < dueKey(D, b) ? -1 : dueKey(D, a) 
 function go(tab, extra) { return () => { Object.assign(S.ui, { tab: tab, detail: '', ev: '', picker: '', filterOpen: false, toast: null, buyFocus: '' }, extra || {}); save(); render(); }; }
 
 const eventRow = (e) => ({ kind: 'event', c: e.color || '', id: e.key, title: e.t, when: e.time ? fmtTime(e.time) : 'All day', m1: e.cal || 'Calendar', m2: '', wrap: true });
+// An event can stand for tasks (a "Docket:" line in its description lists their IDs); it is one more view of them, and the tasks keep their own rows.
+// Ticking it closes its one task. A block of several opens them under it, to be ticked one by one, so nothing is closed that was not done.
+function eventRows(D, e) {
+  const row = eventRow(e), ts = (e.tasks || []).map((id) => D.byId[id]).filter(Boolean);
+  if (!ts.length) return [row];
+  const open = ts.filter((t) => !D.closed(t));
+  row.links = ts.length; row.ldone = !open.length;
+  if (ts.length === 1) {
+    const t = ts[0], bl = D.closed(t) ? null : D.blockerOf(t);
+    row.lid = t.id; row.lwait = !!bl;
+    if (bl) row.m2 = 'after: ' + short(bl.t, 20);
+    return [row];
+  }
+  row.m2 = (ts.length - open.length) + ' of ' + ts.length + ' done';
+  row.bopen = !!S.ui.open['b:' + e.key];
+  if (!row.bopen) return [row];
+  return [row].concat(ts.reduce((acc, t) => acc.concat(!D.closed(t) && D.blocked(t) ? [Object.assign(waitRow(D, t, 'tier', 'group'), { kid: true })] : taskRow(D, t, 'tier', { kid: true, wrap: true })), []));
+}
 const dayOf = (s) => { const p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]).getDay(); };
 const dayTitle = (D, d) => (d === D.today ? 'Today · ' : d === D.tomorrow ? 'Tomorrow · ' : '') + DAYS[dayOf(d)] + ', ' + fmtDay(d);
 // The plan can also be read for tomorrow, three days or a week: one section per day, events and tasks in one sequence.
@@ -510,7 +528,7 @@ function rangeModel(D) {
   for (let i = 0; i < r[1]; i++) {
     const d = addDays(D.today, r[2] + i), isToday = d === D.today;
     const tasks = D.heads.concat(D.buysOpen.filter((t) => !!t.date)).filter((t) => (isToday ? !!due(t) && due(t) <= d : due(t) === d)).concat(D.waiting.filter((t) => t.date === d));
-    const items = S.events.filter((e) => e.date === d).map((e) => ({ k: e.time || '', rows: [eventRow(e)] })).concat(tasks.map((t) => {
+    const items = S.events.filter((e) => e.date === d).map((e) => ({ k: e.time || '', rows: eventRows(D, e) })).concat(tasks.map((t) => {
       ids[t.id] = true;
       const timed = t.date === d && !!t.time, rows = D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { wrap: true });
       if (!D.blocked(t)) { rows[0].when = timed ? fmtTime(t.time) : due(t) < D.today ? 'Overdue' : D.X[t.id].dueFrom ? 'Step' : ''; rows[0].hot = !timed && due(t) < D.today; }
@@ -566,7 +584,7 @@ function todayModel(D) {
   const skip = {};
   timedTasks.forEach((t) => { skip[t.id] = true; });
   const evs = S.events.filter((e) => e.date === today);
-  const items = evs.map((e) => ({ k: e.time || '', row: eventRow(e) }))
+  const items = evs.map((e) => ({ k: e.time || '', rows: eventRows(D, e) }))
     .concat(timedTasks.map((t) => ({ k: t.time, rows: D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { chain: true, wrap: true, skip: skip }) })));
   items.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
   const timeline = items.reduce((acc, it) => acc.concat(it.rows || [it.row]), []);
@@ -791,7 +809,12 @@ function rowHtml(r, ed) {
   if (r.kind === 'label') return '<div class="row rowlab"><div class="body"><span>' + esc(r.title) + '</span></div></div>';
   if (r.kind === 'group') return '<div class="' + cls + '"><button type="button" class="lead chev' + (r.open ? ' open' : '') + '" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" aria-label="' + esc((r.open ? 'Hide ' : 'Show ') + r.title) + '"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
     + '<button type="button" class="body" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" tabindex="-1">' + inner + '</button></div>';
-  if (r.kind === 'event') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="sq"></i></span><' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '></div>';
+  if (r.kind === 'event') {
+    let lead = '<span class="lead"><i class="sq"></i></span>';
+    if (r.lid && !r.lwait) lead = '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.lid) + '" aria-label="' + esc((r.ldone ? 'Mark as not done: ' : 'Mark as done: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
+    else if (r.links > 1) lead = '<button type="button" class="lead" data-a="bund" data-id="' + esc(r.id) + '" aria-expanded="' + !!r.bopen + '" aria-label="' + esc((r.bopen ? 'Hide the tasks of: ' : 'Tick the tasks of: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
+    return '<div class="' + cls + (r.ldone ? ' off' : '') + '">' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '></div>';
+  }
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
   const label = (r.dropped ? 'Restore: ' : r.done ? 'Mark as not done: ' : 'Mark as done: ') + r.title;
@@ -1198,6 +1221,7 @@ const ACT = {
   refresh() { if (S.conn.url && navigator.onLine) sync(); },
   tick(el) { tickToggle(el.dataset.id); },
   grp(el) { S.ui.open[el.dataset.id] = !S.ui.open[el.dataset.id]; },
+  bund(el) { const k = 'b:' + el.dataset.id; S.ui.open[k] = !S.ui.open[k]; },
   // A pick is not an edit: the task syncs with the stamp it had, so the sheet does not list it as Edited.
   pin(el) { const t = taskById(el.dataset.id); if (!t) return; t.pick = t.pick === todayISO() ? '' : todayISO(); S.dirty[t.id] = true; save(); queueSync(); },
   close() { Object.assign(S.ui, { detail: '', ev: '', picker: '', afterQ: '' }); },

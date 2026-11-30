@@ -648,6 +648,45 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await ctx.close();
   }
 
+  // ---- a calendar block that stands for tasks: ticking it closes its one task; a block of several opens them, to tick one by one
+  {
+    const key3 = await req(API + '/_reset');
+    await req(API + '/_rows', { tab: 'Inbox', rows: [['', 'Task P alpha', '', 'Admin', 'Home'], ['', 'Task Q alpha', '', 'Admin', 'Home'], ['', 'Task R alpha', '', 'Admin', 'Home']] });
+    await req(API + '/_tick');
+    const idOf = (rows, title) => (rows.find((r) => r[1] === title) || [])[0];
+    let dd = await dump();
+    const P = idOf(dd.Tasks, 'Task P alpha'), Q = idOf(dd.Tasks, 'Task Q alpha'), R = idOf(dd.Tasks, 'Task R alpha');
+    const hr = (h) => { const x = new Date(); x.setHours(h, 0, 0, 0); return x.toISOString(); };
+    await req(API + '/_cal', { add: { title: 'Event P', start: hr(6), end: hr(7), description: 'Docket: ' + P } });
+    await req(API + '/_cal', { add: { title: 'Event QR', start: hr(7), end: hr(8), description: 'Plan for the morning<br>Docket: ' + Q + ', ' + R } });
+    const { ctx, page: b } = await device(390, 844);
+    await vis(b, '.stat').first().click(); await b.fill('#code', API + '#' + key3); await b.click('[data-a="connect"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
+    await tab(b, 'today');
+    const evP = row(b, 'Event P'), evQR = row(b, 'Event QR');
+    ok(await evP.locator('[data-a="flip"]').count() === 1 && await evQR.locator('[data-a="bund"]').count() === 1, 'a block for one task and a block for several both show a checkbox');
+    ok(await row(b, 'Task P alpha').count() === 1 && await b.locator('.row:not(.kid)', { hasText: 'Task Q alpha' }).count() === 1, 'the linked tasks keep their own rows in the list');
+    await evP.locator('[data-a="flip"]').click();
+    await b.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
+    dd = await dump();
+    ok((dd.Tasks.find((r) => r[0] === P) || [])[2] === 'Done' && !(dd.Index || []).some((r) => r[0] === P), 'ticking the block closes its task in the sheet and takes it out of Index');
+    ok((await row(b, 'Event P').getAttribute('class')).includes('off'), 'the block shows as done');
+    await evQR.locator('[data-a="bund"]').click();
+    ok(await b.locator('.row.kid', { hasText: 'Task Q alpha' }).count() === 1 && await b.locator('.row.kid', { hasText: 'Task R alpha' }).count() === 1, 'ticking a block of several opens its tasks under it');
+    dd = await dump();
+    ok([Q, R].every((id) => (dd.Tasks.find((r) => r[0] === id) || [])[2] === 'Open'), 'opening the block closes none of its tasks');
+    await b.locator('.row.kid', { hasText: 'Task Q alpha' }).locator('[data-a="flip"]').click();
+    await b.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
+    dd = await dump();
+    ok((dd.Tasks.find((r) => r[0] === Q) || [])[2] === 'Done' && (dd.Tasks.find((r) => r[0] === R) || [])[2] === 'Open', 'ticking one task of the block closes that task only');
+    ok((await row(b, 'Event QR').textContent()).includes('1 of 2 done'), 'the block counts what is done');
+    await shot(b, 'p_linked_blocks');
+    // the same through the Edits tab: a done said in a chat, and a core tick
+    await req(API + '/_rows', { tab: 'Edits', rows: [[R, 'Status', 'Done']] });
+    await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
+    ok((await row(b, 'Event QR').getAttribute('class')).includes('off') && (await row(b, 'Event QR').textContent()).includes('2 of 2 done'), 'a task closed through the Edits tab closes the block too');
+    await ctx.close();
+  }
+
   ok(errors.filter((e) => !/Framed by another site/.test(e)).length === 0, 'no script errors on any device: ' + errors.join(' | '));
   await browser.close();
   stop();

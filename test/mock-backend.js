@@ -45,14 +45,14 @@ class Sheet {
 class Cal {
   constructor(id, name) { this.id = id; this.name = name; this.events = []; this.n = 0; }
   getName() { return this.name; }
-  createEvent(title, start, end) { const ev = new Ev(this, 'ev' + (++this.n) + '@' + (this.id || 'main'), title, start, end, false); this.events.push(ev); return ev; }
+  createEvent(title, start, end, opts) { const ev = new Ev(this, 'ev' + (++this.n) + '@' + (this.id || 'main'), title, start, end, false); ev.description = (opts && opts.description) || ''; this.events.push(ev); return ev; }
   createAllDayEvent(title, day) { const ev = new Ev(this, 'ev' + (++this.n) + '@' + (this.id || 'main'), title, day, new Date(day.getTime() + 86400000), true); this.events.push(ev); return ev; }
   getEventById(id) { return this.events.find(e => e.id === id) || null; }
   getEvents(from, to) { return this.events.filter(e => e.end > from && e.start < to).sort((a, b) => a.start - b.start); }
 }
 class Ev {
   constructor(cal, id, title, start, end, allDay) { this.cal = cal; this.id = id; this.title = title; this.start = start; this.end = end; this.allDay = allDay; this.created = new Date(); }
-  getId() { return this.id; } getDateCreated() { return this.created; } getLocation() { return this.location || ''; } getTitle() { return this.title; } setTitle(t) { this.title = t; return this; }
+  getId() { return this.id; } getDateCreated() { return this.created; } getLocation() { return this.location || ''; } getDescription() { return this.description || ''; } getTitle() { return this.title; } setTitle(t) { this.title = t; return this; }
   getStartTime() { return this.start; } getEndTime() { return this.end; } setTime(s, e) { this.start = s; this.end = e; this.allDay = false; return this; }
   getColor() { return this.color || ''; } setColor(c) { this.color = String(c); return this; }
   isRecurringEvent() { return !!this.rec; } getEventSeries() { const all = this.cal.events.filter(e => e.id === this.id); return { setTitle(t) { all.forEach(e => { e.title = t; }); return this; } }; } setAllDayDate(d) { this.start = d; this.end = new Date(d.getTime() + 86400000); this.allDay = true; return this; }
@@ -121,11 +121,11 @@ if (require.main === module) {
         if (p.replace) sh.putRows(p.rows); else sh.append(p.rows);
         res.writeHead(200, cors); return res.end(String(sh.getLastRow()));
       }
-      // Test-only calendar: { add: { cal, title, start, end, allDay, location, created } } | { move: { id, start, end } } | { remove: id }
+      // Test-only calendar: { add: { cal, title, start, end, allDay, location, description, created } } | { move: { id, start, end } } | { remove: id }
       if (req.url.startsWith('/_cal')) {
         const p = JSON.parse(body || '{}'); let out = '';
         const find = id => Object.keys(sb.cals).map(k => sb.cals[k].getEventById(id)).find(Boolean);
-        if (p.add) { const c = sb.cals[p.add.cal || '']; const ev = p.add.allDay ? c.createAllDayEvent(p.add.title, new Date(p.add.start)) : c.createEvent(p.add.title, new Date(p.add.start), new Date(p.add.end)); if (p.add.location) ev.location = p.add.location; if (p.add.created) ev.created = new Date(p.add.created); if (p.add.series) { ev.id = p.add.series; ev.rec = true; } out = ev.getId(); }
+        if (p.add) { const c = sb.cals[p.add.cal || '']; const ev = p.add.allDay ? c.createAllDayEvent(p.add.title, new Date(p.add.start)) : c.createEvent(p.add.title, new Date(p.add.start), new Date(p.add.end)); if (p.add.location) ev.location = p.add.location; if (p.add.description) ev.description = p.add.description; if (p.add.created) ev.created = new Date(p.add.created); if (p.add.series) { ev.id = p.add.series; ev.rec = true; } out = ev.getId(); }
         if (p.move) { find(p.move.id).setTime(new Date(p.move.start), new Date(p.move.end)); }
         if (p.remove) { const e = find(p.remove); if (e) e.deleteEvent(); }
         res.writeHead(200, cors); return res.end(out);

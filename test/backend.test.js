@@ -467,7 +467,7 @@ const today = localDay(new Date());
   let d = sync(sb, { day: { date: today, ticks: ['a1', 'b2', 'a1', 'X9', 'c333', 'd12'], stamp: '2026-11-30T10:00:00.000Z' } });
   eq([d.day.date, d.day.ticks, d.day.stamp], [today, ['a1', 'b2', 'd12'], '2026-11-30T10:00:00.000Z'], 'ticks are checked, duplicates dropped, and sent back with the stamp');
   d = sync(sb, { day: { date: today, ticks: ['z9'], stamp: '2026-11-30T09:00:00.000Z' } });
-  eq(d.day.ticks, ['a1', 'b2', 'd12'], 'an older stamp does not replace the ticks');
+  eq([d.day.ticks, d.day.stamp], [['a1', 'b2', 'd12', 'z9'], '2026-11-30T10:00:00.000Z'], 'an older stamp adds its ticks and removes none');
   d = sync(sb, { day: { date: today, ticks: ['z9'], stamp: '2026-11-30T11:00:00.000Z' } });
   eq(d.day.ticks, ['z9'], 'a later stamp replaces the ticks');
   d = sync(sb, { day: { date: today, ticks: 'a1' } });
@@ -513,6 +513,41 @@ const today = localDay(new Date());
   st.putRows(st.rowsOf().slice(0, 8));
   vm.runInContext('setup()', sb);
   eq(st.rowsOf().length, 13, 'setup adds the missing settings to an older sheet');
+}
+
+// 20 a done said in a chat: core ticks through the Edits tab
+{
+  const sb = load();
+  const st = tab(sb, 'Settings'), put = (name, v) => st.getRange(st.rowsOf().findIndex(r => r[0] === name) + 2, 2).setValue(v);
+  put('Core', 'Item A @ Place A, Item B, Item C'); put('Any time today', 'Item D');
+  const row = () => tab(sb, 'Day').rowsOf().find(r => r[0] === today) || [];
+  const edits = (rows) => { const from = tab(sb, 'Edits').rowsOf().length; tab(sb, 'Edits').append(rows); return () => tab(sb, 'Edits').rowsOf().slice(from).map(r => [r[3], r[4]]); };
+  let back = edits([['Core', 'Tick', 'Item A'], ['core', 'tick', 'item b'], ['Core', 'Tick', 'a0'], ['Core', 'Tick', 'Item A @ Place A']]);
+  let d = sync(sb);
+  eq(d.day.ticks, ['c0', 'c1', 'a0'], 'Core rows tick items by name, with or without the place, or by code');
+  eq(back().map(r => r[0]), ['Done', 'Done', 'Done', 'Done'], 'each Core row is marked Done');
+  ok(d.day.stamp > '2026-01-01', 'a Core tick stamps the row, so the app takes it');
+  back = edits([['Core', 'Untick', 'Item B'], ['Core', 'Tick', 'Item Z'], ['Core', 'Done', 'Item A'], ['Core', 'Tick', 'c9']]);
+  vm.runInContext('tick()', sb);
+  eq(row()[1], 'c0,a0', 'the timer applies an Untick');
+  eq(back(), [['Done', ''], ['Refused', 'No item of the core or of Any time today is called "Item Z".'], ['Refused', 'For Core, Field must be Tick or Untick.'], ['Refused', 'No item of the core or of Any time today is called "c9".']], 'an unknown item, field or code is refused with a reason');
+  d = sync(sb, { day: { date: today, ticks: ['c2'], stamp: '2026-01-01T00:00:00.000Z' } });
+  eq(d.day.ticks, ['c0', 'a0', 'c2'], 'a phone that ticked before the chat did keeps its tick');
+}
+
+// 21 calendar events that stand for tasks
+{
+  const sb = load();
+  sync(sb, { tasks: [task('Ta1', 'Task A'), task('Ta2', 'Task B'), task('Ta3', 'Task C')] });
+  const c = sb.cals[''], at = (h) => { const x = new Date(); x.setHours(h, 0, 0, 0); return x; };
+  c.createEvent('Event A', at(9), at(10), { description: 'Docket: Ta1' });
+  c.createEvent('Event B', at(10), at(11), { description: 'Plan<br>Docket: Ta2, Ta3; Zz9, Ta2<br>more' });
+  c.createEvent('Event C', at(11), at(12), { description: 'Docket notes, nothing linked' });
+  const evs = sync(sb).events, by = (t) => evs.find(e => e.t === t);
+  eq([by('Event A').tasks, by('Event B').tasks, by('Event C').tasks], [['Ta1'], ['Ta2', 'Ta3'], []], 'a "Docket:" line links tasks; unknown IDs and repeats are left out');
+  sync(sb, { tasks: [task('Ta2', 'Task B', { status: 'done', doneAt: stamp(1), updated: stamp(1) })] });
+  const t = tab(sb, 'Tasks').rowsOf();
+  eq([t.find(r => r[0] === 'Ta2')[2], t.find(r => r[0] === 'Ta3')[2]], ['Done', 'Open'], 'closing one task of a block leaves the others open');
 }
 
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
