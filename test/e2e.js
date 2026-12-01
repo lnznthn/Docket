@@ -760,6 +760,40 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await b.click('#detail [data-a="close"]'); await b.waitForTimeout(400);
     ok(await b.locator('#detail').count() === 0 && await b.locator('.sheetg').count() === 0, 'the details sheet slides away and leaves nothing behind');
     await shot(b, 'p_cleared_events');
+    // Today opens with Due today, then the Timeline; a task outside the plan swipes left to be added to today
+    const due = ['', 'Task Y alpha', '', 'Admin', 'Phone', '', '', '', '', '', today];
+    await req(API + '/_rows', { tab: 'Inbox', rows: [due].concat(['1', '2', '3', '4'].map((n) => ['', 'Task X' + n + ' alpha', '', 'Admin', 'Phone'])) });
+    await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
+    const heads = (await texts(b, '.sec .sh h2'));
+    ok(heads[0] === 'Due today' && heads.indexOf('Timeline') > 0 && heads.indexOf('Timeline') < heads.indexOf('Next up'), 'Today reads Due today, then the Timeline, then Next up: ' + heads.join(', '));
+    const inSec = (title, t) => b.locator('.sec').filter({ has: b.locator('h2', { hasText: new RegExp('^' + title + '$') }) }).locator('.row', { hasText: t });
+    const spare = (await b.locator('.sec').filter({ has: b.locator('h2', { hasText: /^Also fits$/ }) }).locator('.row .ttl').allTextContents()).filter((x) => /^Task X\d alpha$/.test(x))[0];
+    ok(!!spare, 'with more tasks than the top section holds, one waits in Also fits');
+    await swipe(spare, -60);
+    ok((await panel(spare, -1).textContent()) === 'Add to today', 'a task in Also fits opened to the left reads Add to today');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    await swipe('Task Y alpha', -60);
+    ok((await panel('Task Y alpha', -1).textContent()) === 'Not today', 'a task due today still reads Not today');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    await swipe(spare, -300);
+    ok(await inSec('Next up', spare).count() === 1 && await inSec('Also fits', spare).count() === 0 && (await b.locator('.toast span').textContent()).startsWith('Added to today: ' + spare), 'a long swipe to the left adds it to Next up, with Undo');
+    ok(await b.evaluate((t) => S.tasks.find((x) => x.t === t).pick === todayISO(), spare), 'adding to today picks the task, as the pin does');
+    await b.click('.toast [data-a="toast"]');
+    ok(await inSec('Also fits', spare).count() === 1, 'Undo puts it back in Also fits');
+    await tab(b, 'all');
+    await swipe(spare, -60);
+    ok((await panel(spare, -1).textContent()) === 'Add to today', 'in the All tab, a task not on today reads Add to today');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    await swipe(spare, -300);
+    ok(await b.locator('.row[data-sw]', { hasText: spare }).count() === 1 && await b.evaluate((t) => S.tasks.find((x) => x.t === t).pick === todayISO(), spare), 'added from the All tab, the row stays where it is and the task is picked');
+    await swipe(spare, -60);
+    ok((await panel(spare, -1).textContent()) === 'Not today', 'once on today, the same row reads Not today');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    await b.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
+    dd = await dump();
+    ok((dd.Tasks.find((r) => r[1] === spare) || [])[2] === 'Open', 'adding to today leaves the task open in the sheet');
+    await tab(b, 'today');
+    await shot(b, 'p_add_to_today');
     // on a computer the same works as a click and drag with the mouse
     {
       const { ctx: cw, page: w } = await device(1280, 800);

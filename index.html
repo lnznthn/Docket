@@ -330,7 +330,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.9.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.10.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -702,10 +702,13 @@ function todayModel(D) {
   const coreRows = cItems.concat(cItems.length && S.settings.divider ? [{ kind: 'label', title: S.settings.divider }] : [], aItems);
   const dueRows = rowsOf(D, anyToday, 'tier', { chain: true, wrap: true, skip: skip });
   const doneN = cItems.concat(aItems).filter((c) => c.on).length, coreMin = !!S.ui.coreMin;
-  return { ids: ids, ctl: { place: place, manual: !!C.place, laptop: !!C.laptop, dom: C.dom || '', heading: heading }, sections: nonEmpty([
-    { title: 'Timeline', count: String(evs.length + timedTasks.length), rows: timeline },
-    { title: 'Core', count: '', core: coreRows.length ? { open: !coreMin, n: doneN, m: coreRows.filter((r) => r.kind === 'tick').length } : null, rows: coreMin ? [] : coreRows },
+  // The plan proper: what is due, timed, picked or in Next up. A task outside it can be added to today with a swipe to the left.
+  const plan = {};
+  timedTasks.concat(anyToday, picked).concat(top.reduce((a, u) => a.concat(u.members), [])).forEach((t) => { plan[t.id] = true; });
+  return { ids: ids, plan: plan, ctl: { place: place, manual: !!C.place, laptop: !!C.laptop, dom: C.dom || '', heading: heading }, sections: nonEmpty([
     { title: 'Due today', count: String(dueRows.length), rows: dueRows },
+    { title: 'Core', count: '', core: coreRows.length ? { open: !coreMin, n: doneN, m: coreRows.filter((r) => r.kind === 'tick').length } : null, rows: coreMin ? [] : coreRows },
+    { title: 'Timeline', count: String(evs.length + timedTasks.length), rows: timeline },
     { title: 'Next up', count: String(pickedUnits.length + top.length), rows: flat(pickedUnits.concat(top)) },
     { title: 'Also fits', count: String(poolUnits.length), rows: flat(poolUnits) },
     { title: 'Everything else', count: String(elseN), rows: elseRows },
@@ -855,8 +858,7 @@ function rowHtml(r, ed) {
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
   const label = (r.dropped ? 'Restore: ' : r.done ? 'Reopen: ' : 'Mark done: ') + r.title;
-  const onToday = S.ui.tab === 'today' && S.ui.range === 'today' && !r.kid;
-  const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '"' + (onToday && !r.done ? ' data-swl="1"' : '');
+  const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '"' + (!r.done ? ' data-swl="1"' : '');
   return '<div class="' + cls + '"' + sw + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
     + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Collapse ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Less' : '+' + r.more) + '</button>' : '')
     + '<' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>'
@@ -1303,6 +1305,12 @@ function notToday(id) {
   else { S.hidden[offKey(id)] = true; toast('Not today: ' + short(t.t), 'undo-off', id); }
   save();
 }
+/** Adds a task to today by picking it, as the pin does, so it moves into Next up. A pick is not an edit, and it lapses at midnight. */
+function addToday(t) {
+  const prev = t.pick || '';
+  t.pick = todayISO(); S.dirty[t.id] = true; save(); queueSync();
+  toast('Added to today: ' + short(t.t), 'undo-pick', t.id, { prev: prev });
+}
 /** Clears an event from today's Timeline on this device, or puts a cleared one back. Nothing changes in Google Calendar. */
 function clearEvent(key) {
   if (!key) return;
@@ -1422,6 +1430,7 @@ const ACT = {
     if (!t) return;
     if (x.act === 'undo-done') setStatus(t, 'open');
     else if (x.act === 'undo-drop') setStatus(t, x.wasDone ? 'done' : 'open');
+    else if (x.act === 'undo-pick') { t.pick = x.prev || ''; S.dirty[t.id] = true; save(); queueSync(); }
     else if (x.act === 'edit') Object.assign(S.ui, { detail: t.id, picker: '' });
   },
   rail() { S.ui.rail = !S.ui.rail; save(); },
@@ -1528,19 +1537,28 @@ function springTo(el, axis, from, to, v, bounce, done) {
 const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {} };
 
 // ---- Swipe actions on rows. A row carries data-sw (t for a task, e for an event) and data-sid; what each side does is decided here.
-// Right means done, left means not now. Each action names its effect, so the label can be read before anything happens.
+// Right means done; left takes a task off today, or adds one that is not in the plan. Each action names its effect, so the label can be read before anything happens.
 // The gesture has two stages, as in iOS Mail: a short swipe opens the action button and leaves it there to read and tap;
 // a long swipe past the commit line (the button pops when it is reached) does it on release. Finger, pen and mouse work alike.
 const SW = { open: null, drag: null, until: 0, row: null };
 const REVEAL = 36, FLICK = 0.35;
 // How far a row opens on one side: the width of the button it uncovers, so the whole label shows.
 const openW = (row, side) => { const b = row.querySelector(':scope > .swp.' + (side === 'r' ? 'l' : 'r') + ' button'); return b ? Math.ceil(b.offsetWidth) : 96; };
+// Left on an open task: a task in today's plan goes off it (Not today), one put off comes back (Back on today),
+// and one not in the plan (Also fits, Everything else, the other views) is added to today as a pick (Add to today).
+function leftAction(t, onToday) {
+  const D = derive();
+  if (t.status !== 'open' || D.blocked(t)) return null;
+  if (S.hidden[offKey(t.id)]) return { label: 'Back on today', tone: 'info', removes: onToday, run: () => notToday(t.id) };
+  if (todayModel(D).plan[t.id]) return { label: 'Not today', tone: 'mute', removes: onToday, run: () => notToday(t.id) };
+  return { label: 'Add to today', tone: 'info', removes: onToday, run: () => addToday(t) };
+}
 function swipeActions(kind, id) {
   const out = { r: null, l: null }, onToday = S.ui.tab === 'today' && S.ui.range === 'today';
   if (kind === 't') {
     const t = taskById(id); if (!t || t.status === 'dropped') return out;
     out.r = t.status === 'done' ? { label: 'Reopen', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark done', tone: 'ok', icon: true, removes: onToday, run: () => finish(t) };
-    if (onToday && t.status === 'open') out.l = S.hidden[offKey(id)] ? { label: 'Back on today', tone: 'info', removes: true, run: () => notToday(id) } : { label: 'Not today', tone: 'mute', removes: true, run: () => notToday(id) };
+    out.l = leftAction(t, onToday);
     return out;
   }
   const e = S.events.filter((x) => x.key === id)[0]; if (!e) return out;
