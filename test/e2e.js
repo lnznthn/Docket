@@ -739,6 +739,20 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     const rightLabels = await b.evaluate(() => [...document.querySelectorAll('.row[data-sw]')].map((r) => r.dataset.sw + ':' + (r.dataset.swr || '') + '/' + (r.dataset.swl || '')));
     ok(rightLabels.includes('t:Done/Not today') && rightLabels.some((x) => x === 'e:Clear/Clear'), 'rows carry their swipe meanings: ' + rightLabels.slice(0, 4).join(', '));
     await shot(b, 'p_cleared_events');
+    // on a computer the same works as a click and drag with the mouse
+    {
+      const { ctx: cw, page: w } = await device(1280, 800);
+      await vis(w, '.stat').first().click(); await w.fill('#code', API + '#' + key3); await w.click('[data-a="connect"]'); await synced(w); await w.click('.sheet [data-a="setclose"]');
+      const drag = async (title, dist) => { const box = await w.locator('.row[data-sw]', { hasText: title }).first().locator('.body').boundingBox(); const x = box.x + box.width / 2, y = box.y + box.height / 2; await w.mouse.move(x, y); await w.mouse.down(); await w.mouse.move(x + dist / 2, y, { steps: 5 }); await w.mouse.move(x + dist, y, { steps: 5 }); await w.mouse.up(); };
+      await drag('Event S', -300);
+      ok(await row(w, 'Event S').count() === 0 && await w.locator('#detail, .il').count() === 0, 'dragging an event to the left with the mouse clears it and opens no details');
+      await drag('Task V alpha', 300);
+      await w.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
+      dd = await dump();
+      ok((dd.Tasks.find((r) => r[1] === 'Task V alpha') || [])[2] === 'Done', 'dragging a task to the right with the mouse ticks it in the sheet');
+      ok(await w.evaluate(() => !document.documentElement.classList.contains('dragging') && !String(getSelection())), 'a mouse drag selects no text and leaves no drag state');
+      await cw.close();
+    }
     await ctx.close();
   }
 

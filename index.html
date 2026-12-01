@@ -127,6 +127,7 @@ h1,h2,h3,p{margin:0}
 .m2:empty+.m1,.nom2 .m1{margin-left:auto;padding-left:12px}
 .gss .m1,.gss .m2 span{text-decoration:underline dashed}
 .row[data-sw]{touch-action:pan-y;transition:transform .18s ease;overflow:visible}
+html.dragging,html.dragging *{user-select:none;-webkit-user-select:none;cursor:grabbing}
 .row.swr::before,.row.swl::after{position:absolute;top:0;bottom:0;width:120px;display:flex;align-items:center;font-size:13px;font-weight:600;color:#fff;background:var(--mut);pointer-events:none}
 .row.swr::before{content:attr(data-swr);right:100%;justify-content:flex-start;padding-left:16px}
 .row.swl::after{content:attr(data-swl);left:100%;justify-content:flex-end;padding-right:16px}
@@ -1402,19 +1403,22 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { if (S.ui.selecting && !S.ui.settings && !S.ui.adding) ACT.selmode(); else if (S.ui.settings) S.ui.settings = false; else if (S.ui.adding) S.ui.adding = false; else if (S.ui.detail || S.ui.ev) ACT.close(); else return; render(); }
 });
 // Dragging the handle between the home columns resizes them at once; the width is saved when the drag ends.
-// Swipes on a phone (touch or pen), on rows that carry data-sw (the kind, t or e) and data-sid. Vertical movement scrolls as usual.
+// Swipes on rows that carry data-sw (the kind, t or e) and data-sid: a finger or pen on a phone, a click and drag with the mouse on a computer.
+// Vertical movement scrolls as usual, and a drag that starts in a text field is left to the field.
 // Right is "done", left is "not now": a task swipes right to tick it and left to leave Today; an event swipes left to clear it from today,
 // and right to tick its one task, open its several, or clear it when it stands for no task.
 let swipe = null, swipeRow = null, swipeUntil = 0;
 const SWIPE_MIN = (r) => Math.min(96, r.offsetWidth * 0.3);
 document.addEventListener('pointerdown', (e) => {
   const r = e.target.closest && e.target.closest('.row[data-sw]');
-  swipe = r && e.pointerType !== 'mouse' && !S.ui.selecting ? { r: r, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false } : null;
+  const field = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), mouse = e.pointerType === 'mouse';
+  swipe = r && !field && !S.ui.selecting && (!mouse || e.button === 0) ? { r: r, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, mouse: mouse } : null;
 });
 document.addEventListener('pointermove', (e) => {
   if (!swipe || e.pointerId !== swipe.id) return;
   const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, r = swipe.r;
-  if (!swipe.on) { if (Math.abs(dx) > 12 && Math.abs(dx) > 1.5 * Math.abs(dy)) swipe.on = true; else if (Math.abs(dy) > 12) { swipe = null; return; } else return; }
+  if (!swipe.on) { if (Math.abs(dx) > 12 && Math.abs(dx) > 1.5 * Math.abs(dy)) { swipe.on = true; document.documentElement.classList.add('dragging'); } else if (Math.abs(dy) > 12) { swipe = null; return; } else return; }
+  if (swipe.mouse) e.preventDefault();
   swipe.dx = dx < 0 ? (r.dataset.swl ? dx : 0) : (r.dataset.swr ? dx : 0);
   r.style.transition = 'none'; r.style.transform = 'translateX(' + swipe.dx + 'px)';
   r.classList.toggle('swr', swipe.dx > 0); r.classList.toggle('swl', swipe.dx < 0); r.classList.toggle('far', Math.abs(swipe.dx) >= SWIPE_MIN(r));
@@ -1423,7 +1427,7 @@ document.addEventListener('pointermove', (e) => {
   const s = swipe; swipe = null;
   if (!s || !s.on) return;
   const r = s.r, far = n === 'pointerup' && Math.abs(s.dx) >= SWIPE_MIN(r);
-  swipeRow = r; swipeUntil = Date.now() + 400;
+  swipeRow = r; swipeUntil = Date.now() + 400; document.documentElement.classList.remove('dragging');
   r.style.transition = ''; r.style.transform = ''; r.classList.remove('swr', 'swl', 'far');
   if (!far) return;
   if (s.dx > 0) swipedRight(r.dataset.sw, r.dataset.sid); else swipedLeft(r.dataset.sw, r.dataset.sid);
