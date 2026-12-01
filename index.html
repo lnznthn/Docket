@@ -330,7 +330,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.9.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.9.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -621,7 +621,7 @@ function todayModel(D) {
     .concat(timedTasks.map((t) => ({ k: t.time, rows: D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { chain: true, wrap: true, skip: skip }) })));
   items.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
   const timeline = items.reduce((acc, it) => acc.concat(it.rows || [it.row]), [])
-    .concat(offN ? [linkRow(pl(offN, 'event', 'events') + ' cleared or done', showOff ? 'hide' : 'show', () => { S.ui.open.offev = !showOff; render(); })] : []);
+    .concat(offN ? [linkRow(pl(offN, 'event', 'events') + ' hidden or done', showOff ? 'collapse' : 'show', () => { S.ui.open.offev = !showOff; render(); })] : []);
   // Where the owner is, and where the day is heading.
   const ev = eventsNow(D), evLoc = ((ev.under.filter((e) => norm(e.loc))[0] || {}).loc || '').trim();
   const auto = evLoc ? 'out' : 'home', place = C.place || auto;
@@ -691,7 +691,7 @@ function todayModel(D) {
   timedTasks.concat(anyToday, picked, fit).forEach((t) => { ids[t.id] = true; });
   // Everything else: open tasks that do not fit, then the ones that wait for an earlier step.
   const wait = D.waiting.filter((t) => !skip[t.id]), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
-  const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'hide' : 'show', () => { S.ui.open.else = !elseOpen; render(); })]
+  const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'collapse' : 'show', () => { S.ui.open.else = !elseOpen; render(); })]
     .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).map((r) => (S.hidden[offKey(r.id)] ? Object.assign(r, { m2: 'Not today' + (r.m2 ? ' · ' + r.m2 : ''), off2: true }) : r)).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
   const guessN = D.heads.concat(D.waiting, D.buysOpen).filter((t) => t.guessed).length, w = wide();
   const also = [];
@@ -735,7 +735,7 @@ function viewModel(D, todayIds) {
     const later = guessMode ? [] : D.waiting.filter((t) => t.wh === g && pass(t) && !(out && (todayIds[t.id] || todayIds[headOf(t).id])));
     const count = String(ts.length) + (later.length ? ' now · ' + later.length + ' waiting' : '');
     const wk = 'w:' + g, wOpen = !!S.ui.open[wk];
-    const fold = later.length ? [linkRow(pl(later.length, 'step here waits', 'steps here wait') + ' on an earlier step', wOpen ? 'hide' : 'show', () => { S.ui.open[wk] = !wOpen; render(); })] : [];
+    const fold = later.length ? [linkRow(pl(later.length, 'step here waits', 'steps here wait') + ' on an earlier step', wOpen ? 'collapse' : 'show', () => { S.ui.open[wk] = !wOpen; render(); })] : [];
     const laterRows = wOpen ? later.slice().sort((a, b) => ((placeStr(a) ? 0 : 1) - (placeStr(b) ? 0 : 1)) || placeStr(a).localeCompare(placeStr(b))).map((w) => waitRow(D, w, 'wh', 'group')) : [];
     if (g !== 'Out') return { title: TITLES[g], count: count, rows: rowsOf(D, ts, 'wh', o).concat(fold, laterRows) };
     const items = ts.map((t) => ({ np: placeStr(t) ? 0 : 1, k: placeStr(t), o: 0, rows: taskRow(D, t, 'wh', o) }));
@@ -837,28 +837,28 @@ function rowHtml(r, ed) {
   if (S.ui.selecting && (r.kind === 'task' || r.kind === 'wait')) {
     const on = !!S.ui.sel[r.id];
     return '<div class="' + cls + (on ? ' picked' : '') + '">' + barHtml(r) + '<button type="button" class="lead" data-a="sel" data-id="' + esc(r.id) + '" role="checkbox" aria-checked="' + on + '" aria-label="' + esc('Select: ' + r.title) + '"><i class="box' + (on ? ' on' : '') + '">' + CHECK + '</i></button>'
-      + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '">' + (r.moreOpen ? 'Hide' : '+' + r.more) + '</button>' : '')
+      + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '">' + (r.moreOpen ? 'Less' : '+' + r.more) + '</button>' : '')
       + '<button type="button" class="body" data-a="sel" data-id="' + esc(r.id) + '" tabindex="-1">' + inner + '</button></div>';
   }
-  if (r.kind === 'tick') return '<div class="' + cls + (r.on ? ' off' : '') + '"><button type="button" class="lead" data-a="tick" data-id="' + esc(r.id) + '" aria-pressed="' + r.on + '" aria-label="' + esc((r.on ? 'Mark as not done: ' : 'Mark as done: ') + r.title) + '"><i class="ring ' + (r.on ? 'done' : '') + '">' + CHECK + '</i></button>'
+  if (r.kind === 'tick') return '<div class="' + cls + (r.on ? ' off' : '') + '"><button type="button" class="lead" data-a="tick" data-id="' + esc(r.id) + '" aria-pressed="' + r.on + '" aria-label="' + esc((r.on ? 'Reopen: ' : 'Mark done: ') + r.title) + '"><i class="ring ' + (r.on ? 'done' : '') + '">' + CHECK + '</i></button>'
     + '<div class="body">' + (r.n ? '<span class="when">' + r.n + '.</span>' : '') + '<span class="ttl">' + esc(r.title) + '</span>' + (r.m1 ? '<span class="m1">' + esc(r.m1) + '</span>' : '') + '</div></div>';
   if (r.kind === 'label') return '<div class="row rowlab"><div class="body"><span>' + esc(r.title) + '</span></div></div>';
-  if (r.kind === 'group') return '<div class="' + cls + '"><button type="button" class="lead chev' + (r.open ? ' open' : '') + '" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" aria-label="' + esc((r.open ? 'Hide ' : 'Show ') + r.title) + '"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
+  if (r.kind === 'group') return '<div class="' + cls + '"><button type="button" class="lead chev' + (r.open ? ' open' : '') + '" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" aria-label="' + esc((r.open ? 'Collapse ' : 'Show ') + r.title) + '"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
     + '<button type="button" class="body" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" tabindex="-1">' + inner + '</button></div>';
   if (r.kind === 'event') {
     let lead = '<span class="lead"><i class="sq"></i></span>';
-    if (r.lid && !r.lwait) lead = '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.lid) + '" aria-label="' + esc((r.ldone ? 'Mark as not done: ' : 'Mark as done: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
-    else if (r.links > 1) lead = '<button type="button" class="lead" data-a="bund" data-id="' + esc(r.id) + '" aria-expanded="' + !!r.bopen + '" aria-label="' + esc((r.bopen ? 'Hide the tasks of: ' : 'Tick the tasks of: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
-    const clr = r.sw ? '<button type="button" class="xhide' + (r.cleared ? ' back' : '') + '" data-a="evhide" data-id="' + esc(r.id) + '" aria-label="' + esc((r.cleared ? 'Put back on today: ' : 'Clear from today: ') + r.title) + '">' + (r.cleared ? 'Put back' : XICON) + '</button>' : '';
+    if (r.lid && !r.lwait) lead = '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.lid) + '" aria-label="' + esc((r.ldone ? 'Reopen: ' : 'Mark done: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
+    else if (r.links > 1) lead = '<button type="button" class="lead" data-a="bund" data-id="' + esc(r.id) + '" aria-expanded="' + !!r.bopen + '" aria-label="' + esc((r.bopen ? 'Collapse the tasks of: ' : 'Show the tasks of: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
+    const clr = r.sw ? '<button type="button" class="xhide' + (r.cleared ? ' back' : '') + '" data-a="evhide" data-id="' + esc(r.id) + '" aria-label="' + esc((r.cleared ? 'Back on today: ' : 'Hide from today: ') + r.title) + '">' + (r.cleared ? 'Back on today' : XICON) + '</button>' : '';
     return '<div class="' + cls + (r.ldone || r.cleared ? ' off' : '') + '"' + (r.sw ? ' data-sw="e" data-sid="' + esc(r.id) + '" data-swl="1"' : '') + '>' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + clr + '</div>';
   }
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
-  const label = (r.dropped ? 'Restore: ' : r.done ? 'Mark as not done: ' : 'Mark as done: ') + r.title;
+  const label = (r.dropped ? 'Restore: ' : r.done ? 'Reopen: ' : 'Mark done: ') + r.title;
   const onToday = S.ui.tab === 'today' && S.ui.range === 'today' && !r.kid;
   const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '"' + (onToday && !r.done ? ' data-swl="1"' : '');
   return '<div class="' + cls + '"' + sw + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
-    + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Hide ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Hide' : '+' + r.more) + '</button>' : '')
+    + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Collapse ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Less' : '+' + r.more) + '</button>' : '')
     + '<' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>'
     + (r.pin ? '<button type="button" class="pin" data-a="pin" data-id="' + esc(r.id) + '" aria-pressed="' + (r.pin === 'on') + '" aria-label="' + esc((r.pin === 'on' ? 'Picked for today: ' : 'Pick for today: ') + r.title) + '">' + PIN.replace('FILL', r.pin === 'on' ? 'currentColor' : 'none') + '</button>' : '')
     + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
@@ -1010,7 +1010,7 @@ function eventHtml(D, e) {
   const cal = 'Calendar: ' + esc(e.cal || 'main') + '. ';
   h += '<p class="note" style="padding:0">' + cal + (can ? (all ? 'The title and times change for every occurrence; the day of a whole series is changed in Google Calendar. ' : e.rec ? 'Only this occurrence changes. ' : '') + 'Changes save as you make them and reach Google Calendar at the next sync.' + (S.evEdits[e.key] ? ' This one is waiting to sync.' : '')
     : 'Changing ' + (e.rec ? 'a repeating event' : 'events') + ' here needs the current sheet script: paste the newest Code.gs into the sheet and publish a new version.') + '</p>'
-    + '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button>' + (e.date === D.today ? '<button type="button" class="btn" data-a="devhide">' + (S.hidden[e.key] ? 'Put back on today' : 'Clear from today') + '</button>' : '') + '</div>';
+    + '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button>' + (e.date === D.today ? '<button type="button" class="btn" data-a="devhide">' + (S.hidden[e.key] ? 'Back on today' : 'Hide from today') + '</button>' : '') + '</div>';
   return h;
 }
 function detailCol() { return ''; }
@@ -1047,7 +1047,7 @@ function detailHtml(D, t) {
   const rows = Math.max(1, Math.min(wide() ? 4 : 3, Math.ceil(String(t.t).length / (wide() ? 20 : 30))));
   const inl = wide();
   let h = (inl ? ''
-    : '<div class="dhead"><button type="button" class="lead" data-a="dflip" aria-label="' + (done ? 'Mark as not done' : 'Mark as done') + '"><i class="ring' + (done ? ' done' : '') + '">' + CHECK.replace('width="10" height="10"', 'width="12" height="12"') + '</i></button>'
+    : '<div class="dhead"><button type="button" class="lead" data-a="dflip" aria-label="' + (done ? 'Reopen' : 'Mark done') + '"><i class="ring' + (done ? ' done' : '') + '">' + CHECK.replace('width="10" height="10"', 'width="12" height="12"') + '</i></button>'
     + '<textarea id="dTitle" aria-label="Title" rows="' + rows + '" data-i="title">' + esc(t.t) + '</textarea><button type="button" class="xbtn" data-a="close" aria-label="Close the details">' + XICON + '</button></div>')
     + '<div class="band"><p>' + esc(info.join(' · ')) + '</p>' + (t.guessed && !D.closed(t) ? '<button type="button" class="btn sm" data-a="dconfirm">Looks right</button>' : '') + '</div>' + recHtml(t)
     + '<div class="drow">' + trait('tier', 'Tier', x.etier + (x.auto || x.stepPrio ? ' · auto' : '')) + trait('dom', 'Domain', t.dom) + trait('wh', 'Where', t.buy ? (BUYWH[t.wh] || 'Shop') : t.wh) + '</div>' + picker;
@@ -1107,7 +1107,7 @@ function eventInlineHtml(D, e) {
   return '<div class="il">' + (can ? (e.rec ? '<span class="grp" role="group" aria-label="What to change">' + radio('one', 'This event', !all) + radio('all', 'All events', all) + '</span>' : '')
     + '<label>Date <input id="eDate" type="date" data-c="evdate" value="' + esc(e.date) + '"' + (all ? ' disabled' : '') + '></label>'
     + (e.time ? '<label>Starts <input id="eTime" type="time" data-c="evtime" value="' + esc(e.time) + '"></label><label>Ends <input id="eEnd" type="time" data-c="evend" value="' + esc(e.end) + '"></label>' : '') : '')
-    + '<span class="info">' + esc(cal + why) + '</span>' + (e.date === D.today ? '<button type="button" class="mini" data-a="devhide">' + (S.hidden[e.key] ? 'Put back' : 'Clear from today') + '</button>' : '') + '<button type="button" class="mini" data-a="close">Close</button></div>';
+    + '<span class="info">' + esc(cal + why) + '</span>' + (e.date === D.today ? '<button type="button" class="mini" data-a="devhide">' + (S.hidden[e.key] ? 'Back on today' : 'Hide from today') + '</button>' : '') + '<button type="button" class="mini" data-a="close">Close</button></div>';
 }
 function afterListHtml(D, t) {
   const below = D.allAfter(t).map((k) => k.id), rootId = D.rootOf(t).id, aq = norm(S.ui.afterQ), bl = D.blockerOf(t), cur = bl ? bl.id : '';
@@ -1308,7 +1308,7 @@ function clearEvent(key) {
   if (!key) return;
   const e = S.events.filter((x) => x.key === key)[0];
   if (S.hidden[key]) { delete S.hidden[key]; S.ui.toast = null; }
-  else { S.hidden[key] = true; toast('Cleared: ' + short(e ? e.t : 'event'), 'undo-clear', key); }
+  else { S.hidden[key] = true; toast('Hidden from today: ' + short(e ? e.t : 'event'), 'undo-clear', key); }
   save();
 }
 function toast(text, act, id, extra) { S.ui.toast = Object.assign({ text: text, act: act, id: id }, extra || {}); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.ui.toast = null; softRender(); }, 7000); }
@@ -1546,9 +1546,9 @@ function swipeActions(kind, id) {
   const e = S.events.filter((x) => x.key === id)[0]; if (!e) return out;
   const D = derive(), ts = (e.tasks || []).map((x) => D.byId[x]).filter(Boolean), cleared = !!S.hidden[id];
   if (ts.length === 1 && !D.blocked(ts[0])) { const t = ts[0], done = D.closed(t); out.r = done ? { label: 'Reopen task', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark task done', tone: 'ok', icon: true, removes: !S.ui.open.offev, run: () => finish(t) }; }
-  else if (ts.length > 1) { const op = !!S.ui.open['b:' + id]; out.r = { label: op ? 'Hide its tasks' : 'Show ' + ts.length + ' tasks', tone: 'info', removes: false, run: () => { S.ui.open['b:' + id] = !op; } }; }
+  else if (ts.length > 1) { const op = !!S.ui.open['b:' + id]; out.r = { label: op ? 'Collapse tasks' : 'Show ' + ts.length + ' tasks', tone: 'info', removes: false, run: () => { S.ui.open['b:' + id] = !op; } }; }
   else out.r = { label: 'Details', tone: 'info', removes: false, run: () => Object.assign(S.ui, { ev: id, detail: '', picker: '' }) };
-  out.l = cleared ? { label: 'Put back', tone: 'info', removes: false, run: () => clearEvent(id) } : { label: 'Hide from today', tone: 'mute', removes: !S.ui.open.offev, run: () => clearEvent(id) };
+  out.l = cleared ? { label: 'Back on today', tone: 'info', removes: false, run: () => clearEvent(id) } : { label: 'Hide from today', tone: 'mute', removes: !S.ui.open.offev, run: () => clearEvent(id) };
   return out;
 }
 const rowOf = (sid) => [].filter.call(document.querySelectorAll('.row[data-sw]'), (r) => r.dataset.sid === sid)[0];
