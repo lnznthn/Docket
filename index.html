@@ -126,6 +126,14 @@ h1,h2,h3,p{margin:0}
 .m1{flex:none;max-width:33%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}
 .m2:empty+.m1,.nom2 .m1{margin-left:auto;padding-left:12px}
 .gss .m1,.gss .m2 span{text-decoration:underline dashed}
+.row[data-sw]{touch-action:pan-y;transition:transform .18s ease;overflow:visible}
+.row.swr::before,.row.swl::after{position:absolute;top:0;bottom:0;width:120px;display:flex;align-items:center;font-size:13px;font-weight:600;color:#fff;background:var(--mut);pointer-events:none}
+.row.swr::before{content:attr(data-swr);right:100%;justify-content:flex-start;padding-left:16px}
+.row.swl::after{content:attr(data-swl);left:100%;justify-content:flex-end;padding-right:16px}
+.row.swr.far::before{background:var(--blue)}.row.swl.far::after{background:var(--ink);color:var(--card)}
+.xhide{flex:none;width:36px;height:36px;margin-left:4px;padding:0;border:0;border-radius:8px;background:none;color:var(--mut);display:none;align-items:center;justify-content:center}
+.xhide.back{display:flex;width:auto;padding:0 8px;font-size:12px;font-weight:600;color:var(--ink)}
+@media (hover:hover){.row:hover .xhide,.xhide:focus-visible{display:flex}}
 .okb{flex:none;min-width:44px;height:36px;margin-left:8px;padding:0 8px;border:1px solid var(--ink);border-radius:8px;background:var(--card);font-size:12px;font-weight:600}
 .sug{display:flex;align-items:center;gap:8px;min-height:52px;padding:4px 4px 4px 12px;background:var(--card);border:1px dashed var(--dash);border-radius:10px}
 .sug>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -309,7 +317,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.8.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.8.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -329,6 +337,12 @@ const wide = () => window.matchMedia('(min-width:900px)').matches;
 
 /* ---------- state ---------- */
 
+// Events cleared from today's Timeline, by key (ID|date|time), kept per device. A key from an earlier day is dropped, so nothing stays hidden past its day.
+function freshHidden(h) {
+  const out = {}, d = new Date(), today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  Object.keys(h || {}).forEach((k) => { if ((k.split('|')[1] || '') >= today) out[k] = true; });
+  return out;
+}
 function loadState() {
   let d = {}, c = {};
   try { d = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) {}
@@ -338,7 +352,7 @@ function loadState() {
     tasks: d.tasks || [], routines: d.routines || [], rules: d.rules || [], words: d.words || [], events: d.events || [],
     settings: Object.assign({ stale: 14, prio: 2, history: 90 }, d.settings || {}),
     ctl: Object.assign({ place: '', laptop: true, dom: '', day: '' }, d.ctl || {}), day: Object.assign({ date: '', ticks: [], stamp: '', dirty: false }, d.day || {}),
-    dirty: d.dirty || {}, rDirty: d.rDirty || {}, evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
+    dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
     conn: { url: c.url || '', key: c.key || '' }, busy: false, err: '', warn: [],
     ui: { tab: 'today', group: GROUPS[prefs.group] ? prefs.group : 'tier', filter: prefs.filter || {}, open: {}, detail: '', picker: '', adding: false, draft: '', draftDom: '', draftWh: '', draftKind: '',
       q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
@@ -351,7 +365,7 @@ keyEvents();
 function save() {
   if (parked) return;
   try {
-    localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits,
+    localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden,
       newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin } }));
   } catch (e) { S.err = 'This device could not save. Free some storage.'; }
 }
@@ -503,8 +517,11 @@ function go(tab, extra) { return () => { Object.assign(S.ui, { tab: tab, detail:
 const eventRow = (e) => ({ kind: 'event', c: e.color || '', id: e.key, title: e.t, when: e.time ? fmtTime(e.time) : 'All day', m1: e.cal || 'Calendar', m2: '', wrap: true });
 // An event can stand for tasks (a "Docket:" line in its description lists their IDs); it is one more view of them, and the tasks keep their own rows.
 // Ticking it closes its one task. A block of several opens them under it, to be ticked one by one, so nothing is closed that was not done.
-function eventRows(D, e) {
+const blockDone = (D, e) => { const ts = (e.tasks || []).map((id) => D.byId[id]).filter(Boolean); return ts.length > 0 && ts.every((t) => D.closed(t)); };
+function eventRows(D, e, o) {
   const row = eventRow(e), ts = (e.tasks || []).map((id) => D.byId[id]).filter(Boolean);
+  // On today's Timeline an event can be cleared (a swipe on a phone, the cross on a computer); a cleared one shown again offers to put it back.
+  if (o && o.clear) { row.sw = true; row.cleared = !!S.hidden[e.key]; }
   if (!ts.length) return [row];
   const open = ts.filter((t) => !D.closed(t));
   row.links = ts.length; row.ldone = !open.length;
@@ -580,14 +597,18 @@ function todayModel(D) {
   const X = D.X, C = S.ctl, today = D.today, pool0 = D.heads.concat(D.buysOpen.filter((t) => !!t.date || t.tier === 'Prio'));
   if (C.place && C.day !== today) C.place = '';
   // Fixed events: today's events and timed tasks, as the timeline always showed them.
-  const timedTasks = S.tasks.filter((t) => !D.closed(t) && isTimed(D, t));
+  const isOff = (t) => !!S.hidden[offKey(t.id)];
+  const timedTasks = S.tasks.filter((t) => !D.closed(t) && isTimed(D, t) && !isOff(t));
   const skip = {};
   timedTasks.forEach((t) => { skip[t.id] = true; });
-  const evs = S.events.filter((e) => e.date === today);
-  const items = evs.map((e) => ({ k: e.time || '', rows: eventRows(D, e) }))
+  // An event he cleared, and a block whose tasks are all closed, leave the Timeline; one row at its end shows them again.
+  const evAll = S.events.filter((e) => e.date === today), offEv = (e) => !!S.hidden[e.key] || blockDone(D, e), showOff = !!S.ui.open.offev;
+  const evs = evAll.filter((e) => showOff || !offEv(e)), offN = evAll.filter(offEv).length;
+  const items = evs.map((e) => ({ k: e.time || '', rows: eventRows(D, e, { clear: true }) }))
     .concat(timedTasks.map((t) => ({ k: t.time, rows: D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { chain: true, wrap: true, skip: skip }) })));
   items.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
-  const timeline = items.reduce((acc, it) => acc.concat(it.rows || [it.row]), []);
+  const timeline = items.reduce((acc, it) => acc.concat(it.rows || [it.row]), [])
+    .concat(offN ? [linkRow(pl(offN, 'event', 'events') + ' cleared or done', showOff ? 'hide' : 'show', () => { S.ui.open.offev = !showOff; render(); })] : []);
   // Where the owner is, and where the day is heading.
   const ev = eventsNow(D), evLoc = ((ev.under.filter((e) => norm(e.loc))[0] || {}).loc || '').trim();
   const auto = evLoc ? 'out' : 'home', place = C.place || auto;
@@ -603,7 +624,7 @@ function todayModel(D) {
     return (place === 'out' || outing) && (!hN || isAt(t, hN));
   };
   // Due today, with the any-time items of the core.
-  const sorter = byDue(D), anyToday = pool0.filter((t) => !isTimed(D, t) && !!X[t.id].due && X[t.id].due <= today).sort(sorter);
+  const sorter = byDue(D), anyToday = pool0.filter((t) => !isTimed(D, t) && !isOff(t) && !!X[t.id].due && X[t.id].due <= today).sort(sorter);
   const here = {};
   timedTasks.concat(anyToday).forEach((t) => { here[t.id] = true; });
   // The order: a place being visited, then lifted soft dates, then the tier as shown (a boundary), then the saved position, then tasks nobody has placed.
@@ -624,8 +645,10 @@ function todayModel(D) {
   const keyOf = (t) => ({ best: t, tier: RANK[X[t.id].etier] });
   const cmpU = (a, b) => { const ca = cls(a.best), cb = cls(b.best); return (ca - cb) || (ca === 1 && a.best.soft !== b.best.soft ? cmpStr(a.best.soft, b.best.soft) : 0) || (a.tier - b.tier) || base(a.best, b.best); };
   const cmp = (a, b) => cmpU(keyOf(a), keyOf(b));
-  const cand = D.heads.concat(D.buysOpen).filter((t) => !here[t.id]), picked = cand.filter((t) => t.pick === today).sort(cmp);
-  const rest = cand.filter((t) => t.pick !== today), fit = rest.filter(fits), notFit = rest.filter((t) => !fits(t));
+  // A task put off today (a swipe to the left) waits under Everything else, marked, until tomorrow or until it is put back.
+  const cand = D.heads.concat(D.buysOpen).filter((t) => !here[t.id] && !isOff(t)), picked = cand.filter((t) => t.pick === today).sort(cmp);
+  const offs = D.heads.concat(D.buysOpen).filter(isOff);
+  const rest = cand.filter((t) => t.pick !== today), fit = rest.filter(fits), notFit = rest.filter((t) => !fits(t)).concat(offs);
   // Groups are made before the top section is cut: a Label first, then Out tasks of one Place. New and picked tasks stay single.
   // A New task that is not shown as Prio never enters the top section and leads the pool; a Prio task is always eligible.
   const lead = (t) => isNew(t) && X[t.id].etier !== 'Prio', plain = fit.filter((t) => !lead(t)), used = {}, units = [];
@@ -656,7 +679,7 @@ function todayModel(D) {
   // Everything else: open tasks that do not fit, then the ones that wait for an earlier step.
   const wait = D.waiting.filter((t) => !skip[t.id]), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
   const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'hide' : 'show', () => { S.ui.open.else = !elseOpen; render(); })]
-    .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
+    .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).map((r) => (S.hidden[offKey(r.id)] ? Object.assign(r, { m2: 'Not today' + (r.m2 ? ' · ' + r.m2 : ''), off2: true }) : r)).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
   const guessN = D.heads.concat(D.waiting, D.buysOpen).filter((t) => t.guessed).length, w = wide();
   const also = [];
   if (D.buysOpen.length) also.push(linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy')));
@@ -813,12 +836,16 @@ function rowHtml(r, ed) {
     let lead = '<span class="lead"><i class="sq"></i></span>';
     if (r.lid && !r.lwait) lead = '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.lid) + '" aria-label="' + esc((r.ldone ? 'Mark as not done: ' : 'Mark as done: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
     else if (r.links > 1) lead = '<button type="button" class="lead" data-a="bund" data-id="' + esc(r.id) + '" aria-expanded="' + !!r.bopen + '" aria-label="' + esc((r.bopen ? 'Hide the tasks of: ' : 'Tick the tasks of: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
-    return '<div class="' + cls + (r.ldone ? ' off' : '') + '">' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '></div>';
+    const clr = r.sw ? '<button type="button" class="xhide' + (r.cleared ? ' back' : '') + '" data-a="evhide" data-id="' + esc(r.id) + '" aria-label="' + esc((r.cleared ? 'Put back on today: ' : 'Clear from today: ') + r.title) + '">' + (r.cleared ? 'Put back' : XICON) + '</button>' : '';
+    const swr = r.lid && !r.lwait ? (r.ldone ? 'Reopen' : 'Done') : r.links > 1 ? 'Tasks' : 'Clear';
+    return '<div class="' + cls + (r.ldone || r.cleared ? ' off' : '') + '"' + (r.sw ? ' data-sw="e" data-sid="' + esc(r.id) + '" data-swr="' + (r.cleared ? 'Put back' : swr) + '" data-swl="' + (r.cleared ? 'Put back' : 'Clear') + '"' : '') + '>' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + clr + '</div>';
   }
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
   const label = (r.dropped ? 'Restore: ' : r.done ? 'Mark as not done: ' : 'Mark as done: ') + r.title;
-  return '<div class="' + cls + '">' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
+  const onToday = S.ui.tab === 'today' && S.ui.range === 'today' && !r.kid;
+  const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '" data-swr="' + (r.done ? 'Reopen' : 'Done') + '"' + (onToday && !r.done ? ' data-swl="' + (r.off2 ? 'Put back' : 'Not today') + '"' : '');
+  return '<div class="' + cls + '"' + sw + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
     + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Hide ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Hide' : '+' + r.more) + '</button>' : '')
     + '<' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>'
     + (r.pin ? '<button type="button" class="pin" data-a="pin" data-id="' + esc(r.id) + '" aria-pressed="' + (r.pin === 'on') + '" aria-label="' + esc((r.pin === 'on' ? 'Picked for today: ' : 'Pick for today: ') + r.title) + '">' + PIN.replace('FILL', r.pin === 'on' ? 'currentColor' : 'none') + '</button>' : '')
@@ -971,7 +998,7 @@ function eventHtml(D, e) {
   const cal = 'Calendar: ' + esc(e.cal || 'main') + '. ';
   h += '<p class="note" style="padding:0">' + cal + (can ? (all ? 'The title and times change for every occurrence; the day of a whole series is changed in Google Calendar. ' : e.rec ? 'Only this occurrence changes. ' : '') + 'Changes save as you make them and reach Google Calendar at the next sync.' + (S.evEdits[e.key] ? ' This one is waiting to sync.' : '')
     : 'Changing ' + (e.rec ? 'a repeating event' : 'events') + ' here needs the current sheet script: paste the newest Code.gs into the sheet and publish a new version.') + '</p>'
-    + '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button></div>';
+    + '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button>' + (e.date === D.today ? '<button type="button" class="btn" data-a="devhide">' + (S.hidden[e.key] ? 'Put back on today' : 'Clear from today') + '</button>' : '') + '</div>';
   return h;
 }
 function detailCol() { return ''; }
@@ -1023,7 +1050,8 @@ function detailHtml(D, t) {
     if (pk === 'after') h += '<div class="find"><label class="cap" for="aq">Find</label><input id="aq" class="fld" type="search" data-i="aq" value="' + esc(S.ui.afterQ) + '" autocomplete="off"></div><div class="alist" id="alist">' + afterListHtml(D, t) + '</div>';
   }
   if (pk !== 'after' || t.buy) h += '<div class="notes"><label class="cap" for="dNotes">Notes</label><textarea id="dNotes" class="fld" rows="' + (wide() ? 4 : 5) + '" data-i="notes">' + esc(t.notes) + '</textarea></div>';
-  h += '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button><button type="button" class="btn" data-a="drop">' + (dropped ? 'Restore' : 'Drop') + '</button></div>'
+  const offOk = S.ui.tab === 'today' && t.status === 'open';
+  h += '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button>' + (offOk ? '<button type="button" class="btn" data-a="doff">' + (S.hidden[offKey(t.id)] ? 'Back on today' : 'Not today') + '</button>' : '') + '<button type="button" class="btn" data-a="drop">' + (dropped ? 'Restore' : 'Drop') + '</button></div>'
     + '<p class="note" style="padding:0">Changes save as you make them.' + (inl ? '' : ' The ring beside the title marks it done.') + '</p>';
   return h;
 }
@@ -1055,6 +1083,7 @@ function detailInlineHtml(D, t) {
     + '<textarea id="dNotes" rows="1" data-i="notes" aria-label="Notes" placeholder="Notes">' + esc(t.notes) + '</textarea>'
     + '<div class="il"><span class="info">' + esc(info.join(' · ') || 'Changes save as you make them.') + '</span>'
     + (t.guessed && !closed ? '<button type="button" class="mini" data-a="dconfirm">Looks right</button>' : '')
+    + (S.ui.tab === 'today' && t.status === 'open' ? '<button type="button" class="mini" data-a="doff">' + (S.hidden[offKey(t.id)] ? 'Back on today' : 'Not today') + '</button>' : '')
     + '<button type="button" class="mini" data-a="drop">' + (t.status === 'dropped' ? 'Restore' : 'Drop') + '</button><button type="button" class="mini" data-a="close">Close</button></div>';
 }
 function setScope(v) { S.ui.evScope = v === 'all' ? 'all' : 'one'; const e = eventOf(); if (e && S.evEdits[e.key]) { S.evEdits[e.key].scope = S.ui.evScope; save(); queueSync(); } }
@@ -1066,7 +1095,7 @@ function eventInlineHtml(D, e) {
   return '<div class="il">' + (can ? (e.rec ? '<span class="grp" role="group" aria-label="What to change">' + radio('one', 'This event', !all) + radio('all', 'All events', all) + '</span>' : '')
     + '<label>Date <input id="eDate" type="date" data-c="evdate" value="' + esc(e.date) + '"' + (all ? ' disabled' : '') + '></label>'
     + (e.time ? '<label>Starts <input id="eTime" type="time" data-c="evtime" value="' + esc(e.time) + '"></label><label>Ends <input id="eEnd" type="time" data-c="evend" value="' + esc(e.end) + '"></label>' : '') : '')
-    + '<span class="info">' + esc(cal + why) + '</span><button type="button" class="mini" data-a="close">Close</button></div>';
+    + '<span class="info">' + esc(cal + why) + '</span>' + (e.date === D.today ? '<button type="button" class="mini" data-a="devhide">' + (S.hidden[e.key] ? 'Put back' : 'Clear from today') + '</button>' : '') + '<button type="button" class="mini" data-a="close">Close</button></div>';
 }
 function afterListHtml(D, t) {
   const below = D.allAfter(t).map((k) => k.id), rootId = D.rootOf(t).id, aq = norm(S.ui.afterQ), bl = D.blockerOf(t), cur = bl ? bl.id : '';
@@ -1165,6 +1194,22 @@ function softRender() { if (pointerDown || typing()) { wantRender = true; return
 document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
 ['pointerup', 'pointercancel'].forEach((ev) => document.addEventListener(ev, () => { pointerDown = false; if (wantRender) setTimeout(softRender, 80); }, true));
 let toastTimer = 0;
+/** Takes a task off today's recommendation on this device, into Everything else, or puts it back. It is a view choice for today only: the task, its order and its pick are unchanged. */
+const offKey = (id) => 't:' + id + '|' + todayISO();
+function notToday(id) {
+  const t = taskById(id); if (!t) return;
+  if (S.hidden[offKey(id)]) { delete S.hidden[offKey(id)]; S.ui.toast = null; }
+  else { S.hidden[offKey(id)] = true; toast('Not today: ' + short(t.t), 'undo-off', id); }
+  save();
+}
+/** Clears an event from today's Timeline on this device, or puts a cleared one back. Nothing changes in Google Calendar. */
+function clearEvent(key) {
+  if (!key) return;
+  const e = S.events.filter((x) => x.key === key)[0];
+  if (S.hidden[key]) { delete S.hidden[key]; S.ui.toast = null; }
+  else { S.hidden[key] = true; toast('Cleared: ' + short(e ? e.t : 'event'), 'undo-clear', key); }
+  save();
+}
 function toast(text, act, id, extra) { S.ui.toast = Object.assign({ text: text, act: act, id: id }, extra || {}); clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.ui.toast = null; softRender(); }, 7000); }
 function nextStep(D, t) { return D.chainAfter(t).filter((k) => D.ancestors(k).every((a) => a.id === t.id || D.closed(a)))[0] || null; }
 function finish(t) {
@@ -1222,6 +1267,9 @@ const ACT = {
   tick(el) { tickToggle(el.dataset.id); },
   grp(el) { S.ui.open[el.dataset.id] = !S.ui.open[el.dataset.id]; },
   bund(el) { const k = 'b:' + el.dataset.id; S.ui.open[k] = !S.ui.open[k]; },
+  evhide(el) { clearEvent(el.dataset.id); },
+  devhide() { const k = S.ui.ev; Object.assign(S.ui, { ev: '', picker: '' }); clearEvent(k); },
+  doff() { const id = S.ui.detail; Object.assign(S.ui, { detail: '', picker: '' }); notToday(id); },
   // A pick is not an edit: the task syncs with the stamp it had, so the sheet does not list it as Edited.
   pin(el) { const t = taskById(el.dataset.id); if (!t) return; t.pick = t.pick === todayISO() ? '' : todayISO(); S.dirty[t.id] = true; save(); queueSync(); },
   close() { Object.assign(S.ui, { detail: '', ev: '', picker: '', afterQ: '' }); },
@@ -1268,6 +1316,8 @@ const ACT = {
   toast() {
     const x = S.ui.toast, t = x && taskById(x.id); S.ui.toast = null;
     if (x && x.act === 'undo-bulk') { (x.prev || []).forEach((p) => { const cur = taskById(p.id); if (cur) { touch(cur, p); if (S.ui.selecting) S.ui.sel[p.id] = true; } }); return; }
+    if (x && x.act === 'undo-clear') { delete S.hidden[x.id]; save(); return; }
+    if (x && x.act === 'undo-off') { delete S.hidden[offKey(x.id)]; save(); return; }
     if (!t) return;
     if (x.act === 'undo-done') setStatus(t, 'open');
     else if (x.act === 'undo-drop') setStatus(t, x.wasDone ? 'done' : 'open');
@@ -1282,6 +1332,7 @@ const ACT = {
   toastx() { S.ui.toast = null; }
 };
 document.addEventListener('click', (e) => {
+  if (Date.now() < swipeUntil && swipeRow && swipeRow.contains(e.target)) { e.preventDefault(); return; }
   if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   const el = e.target.closest('[data-a]');
   if (!el || !ACT[el.dataset.a]) return;
@@ -1351,6 +1402,42 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { if (S.ui.selecting && !S.ui.settings && !S.ui.adding) ACT.selmode(); else if (S.ui.settings) S.ui.settings = false; else if (S.ui.adding) S.ui.adding = false; else if (S.ui.detail || S.ui.ev) ACT.close(); else return; render(); }
 });
 // Dragging the handle between the home columns resizes them at once; the width is saved when the drag ends.
+// Swipes on a phone (touch or pen), on rows that carry data-sw (the kind, t or e) and data-sid. Vertical movement scrolls as usual.
+// Right is "done", left is "not now": a task swipes right to tick it and left to leave Today; an event swipes left to clear it from today,
+// and right to tick its one task, open its several, or clear it when it stands for no task.
+let swipe = null, swipeRow = null, swipeUntil = 0;
+const SWIPE_MIN = (r) => Math.min(96, r.offsetWidth * 0.3);
+document.addEventListener('pointerdown', (e) => {
+  const r = e.target.closest && e.target.closest('.row[data-sw]');
+  swipe = r && e.pointerType !== 'mouse' && !S.ui.selecting ? { r: r, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false } : null;
+});
+document.addEventListener('pointermove', (e) => {
+  if (!swipe || e.pointerId !== swipe.id) return;
+  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, r = swipe.r;
+  if (!swipe.on) { if (Math.abs(dx) > 12 && Math.abs(dx) > 1.5 * Math.abs(dy)) swipe.on = true; else if (Math.abs(dy) > 12) { swipe = null; return; } else return; }
+  swipe.dx = dx < 0 ? (r.dataset.swl ? dx : 0) : (r.dataset.swr ? dx : 0);
+  r.style.transition = 'none'; r.style.transform = 'translateX(' + swipe.dx + 'px)';
+  r.classList.toggle('swr', swipe.dx > 0); r.classList.toggle('swl', swipe.dx < 0); r.classList.toggle('far', Math.abs(swipe.dx) >= SWIPE_MIN(r));
+});
+['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, () => {
+  const s = swipe; swipe = null;
+  if (!s || !s.on) return;
+  const r = s.r, far = n === 'pointerup' && Math.abs(s.dx) >= SWIPE_MIN(r);
+  swipeRow = r; swipeUntil = Date.now() + 400;
+  r.style.transition = ''; r.style.transform = ''; r.classList.remove('swr', 'swl', 'far');
+  if (!far) return;
+  if (s.dx > 0) swipedRight(r.dataset.sw, r.dataset.sid); else swipedLeft(r.dataset.sw, r.dataset.sid);
+  render();
+}));
+function swipedRight(kind, id) {
+  if (kind === 't') { const t = taskById(id); if (t) finish(t); return; }
+  const e = S.events.filter((x) => x.key === id)[0]; if (!e) return;
+  const D = derive(), ts = (e.tasks || []).map((x) => D.byId[x]).filter(Boolean);
+  if (ts.length === 1 && !D.blocked(ts[0])) finish(ts[0]);
+  else if (ts.length > 1) S.ui.open['b:' + id] = true;
+  else clearEvent(id);
+}
+function swipedLeft(kind, id) { if (kind === 't') notToday(id); else clearEvent(id); }
 let dragSplit = null;
 const setSplit = (el, pct) => { S.ui.split = Math.round(Math.max(25, Math.min(75, pct)) * 10) / 10; el.previousElementSibling.style.flex = '0 1 ' + S.ui.split + '%'; };
 document.addEventListener('pointerdown', (e) => { const s = e.target.closest && e.target.closest('.split'); if (!s) return; e.preventDefault(); dragSplit = s; document.body.style.userSelect = 'none'; });

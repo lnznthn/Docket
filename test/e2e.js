@@ -669,7 +669,10 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await b.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
     dd = await dump();
     ok((dd.Tasks.find((r) => r[0] === P) || [])[2] === 'Done' && !(dd.Index || []).some((r) => r[0] === P), 'ticking the block closes its task in the sheet and takes it out of Index');
-    ok((await row(b, 'Event P').getAttribute('class')).includes('off'), 'the block shows as done');
+    ok(await row(b, 'Event P').count() === 0 && (await row(b, 'cleared or done').textContent()).includes('1 event cleared or done'), 'a block whose task is done leaves the Timeline, and one row says so');
+    await row(b, 'cleared or done').locator('[data-a="link"]').click();
+    ok((await row(b, 'Event P').getAttribute('class')).includes('off'), 'shown again, the done block is greyed and ticked');
+    await row(b, 'cleared or done').locator('[data-a="link"]').click();
     await evQR.locator('[data-a="bund"]').click();
     ok(await b.locator('.row.kid', { hasText: 'Task Q alpha' }).count() === 1 && await b.locator('.row.kid', { hasText: 'Task R alpha' }).count() === 1, 'ticking a block of several opens its tasks under it');
     dd = await dump();
@@ -683,7 +686,59 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     // the same through the Edits tab: a done said in a chat, and a core tick
     await req(API + '/_rows', { tab: 'Edits', rows: [[R, 'Status', 'Done']] });
     await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
-    ok((await row(b, 'Event QR').getAttribute('class')).includes('off') && (await row(b, 'Event QR').textContent()).includes('2 of 2 done'), 'a task closed through the Edits tab closes the block too');
+    ok(await row(b, 'Event QR').count() === 0 && (await row(b, 'cleared or done').textContent()).includes('2 events'), 'a task closed through the Edits tab closes the block too, and it leaves the Timeline');
+    await row(b, 'cleared or done').locator('[data-a="link"]').click();
+    ok((await row(b, 'Event QR').getAttribute('class')).includes('off') && (await row(b, 'Event QR').textContent()).includes('2 of 2 done'), 'shown again, it reads 2 of 2 done');
+    await row(b, 'cleared or done').locator('[data-a="link"]').click();
+    // clearing an event by hand: a swipe to the left on a phone, the cross on a computer, or the button in its details
+    await req(API + '/_cal', { add: { title: 'Event S', start: hr(9), end: hr(10) } });
+    await req(API + '/_cal', { add: { title: 'Event T', start: hr(10), end: hr(11) } });
+    await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
+    // a touch swipe on the first row whose text has the title: a positive distance goes right, a negative one left
+    const swipe = (title, dist) => b.evaluate(([t, d]) => {
+      const r = [...document.querySelectorAll('.row[data-sw]')].find((x) => x.textContent.includes(t)), box = r.getBoundingClientRect(), y = box.top + box.height / 2, x0 = box.left + box.width * 0.5;
+      const ev = (type, x) => r.querySelector('.body').dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y }));
+      ev('pointerdown', x0); for (let i = 1; i <= 6; i++) ev('pointermove', x0 + d * i / 6); ev('pointerup', x0 + d);
+    }, [title, dist]);
+    const swipeLeft = (title, dist) => swipe(title, -dist);
+    await swipeLeft('Event S', 40);
+    ok(await row(b, 'Event S').count() === 1, 'a short swipe leaves the event in place');
+    await swipeLeft('Event S', 200);
+    ok(await row(b, 'Event S').count() === 0 && (await b.locator('.toast span').textContent()).startsWith('Cleared: Event S'), 'a swipe to the left clears the event, with Undo');
+    await b.click('.toast [data-a="toast"]');
+    ok(await row(b, 'Event S').count() === 1, 'Undo puts it back');
+    await row(b, 'Event T').locator('[data-a="ev"]').click();
+    await b.click('#detail [data-a="devhide"]');
+    ok(await row(b, 'Event T').count() === 0 && await b.locator('#detail').count() === 0, 'Clear from today in the details clears it and closes them');
+    await b.reload(); await synced(b);
+    ok(await row(b, 'Event T').count() === 0 && await row(b, 'Event S').count() === 1, 'a cleared event stays cleared after a reload');
+    await row(b, 'cleared or done').locator('[data-a="link"]').click();
+    await row(b, 'Event T').locator('[data-a="evhide"]').click();
+    await row(b, 'cleared or done').locator('[data-a="link"]').click();
+    ok(await row(b, 'Event T').count() === 1, 'Put back returns a cleared event to the Timeline');
+    dd = await dump();
+    ok(dd._events.some((e) => e.title === 'Event T') && dd._events.some((e) => e.title === 'Event S'), 'clearing changes nothing in the calendar');
+    // right means done, left means not now
+    await req(API + '/_rows', { tab: 'Inbox', rows: [['', 'Task U alpha', '', 'Admin', 'Phone'], ['', 'Task V alpha', '', 'Admin', 'Phone']] });
+    await req(API + '/_cal', { add: { title: 'Event W', start: hr(11), end: hr(12) } });
+    await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
+    await swipe('Task U alpha', 200);
+    await b.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
+    dd = await dump();
+    ok((dd.Tasks.find((r) => r[1] === 'Task U alpha') || [])[2] === 'Done' && (await b.locator('.toast span').textContent()).startsWith('Done: Task U alpha'), 'a task swiped right is done in the sheet, with Undo');
+    await swipe('Task V alpha', -200);
+    ok(await b.locator('.row:not(.off)', { hasText: 'Task V alpha' }).count() === 0 && (await b.locator('.toast span').textContent()).startsWith('Not today: Task V alpha'), 'a task swiped left leaves Today');
+    await row(b, 'not fit now').locator('[data-a="link"]').click();
+    ok((await row(b, 'Task V alpha').textContent()).includes('Not today'), 'it waits under Everything else, marked Not today');
+    dd = await dump();
+    ok((dd.Tasks.find((r) => r[1] === 'Task V alpha') || [])[2] === 'Open', 'Not today changes nothing in the sheet');
+    await swipe('Task V alpha', -200);
+    ok(await b.locator('.sec', { hasText: 'Also fits' }).locator('.row', { hasText: 'Task V alpha' }).count() + await b.locator('.sec', { hasText: 'Next up' }).locator('.row', { hasText: 'Task V alpha' }).count() === 1, 'swiped left again, it is back on Today');
+    await swipe('Event W', 200);
+    ok(await row(b, 'Event W').count() === 0, 'an event that stands for no task clears with a swipe right as well');
+    const rightLabels = await b.evaluate(() => [...document.querySelectorAll('.row[data-sw]')].map((r) => r.dataset.sw + ':' + (r.dataset.swr || '') + '/' + (r.dataset.swl || '')));
+    ok(rightLabels.includes('t:Done/Not today') && rightLabels.some((x) => x === 'e:Clear/Clear'), 'rows carry their swipe meanings: ' + rightLabels.slice(0, 4).join(', '));
+    await shot(b, 'p_cleared_events');
     await ctx.close();
   }
 
