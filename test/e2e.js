@@ -85,6 +85,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   ok((await row(p, 'Task B alpha').locator('.m1').textContent()) === 'Home ?' && (await row(p, 'Task B alpha').locator('.m2').textContent()).includes('Admin'), 'a chore is guessed as Admin at Home');
   await row(p, 'Task A').locator('[data-a="open"]').click();
   ok(await p.locator('#detail').isVisible() && await p.locator('#dTitle').inputValue() === 'Task A', 'tapping a row opens its details');
+  await p.waitForTimeout(500); // the sheet has finished sliding up
   await shot(p, 'p_detail');
   const whY = (await p.locator('.trait[data-v="wh"]').boundingBox()).y;
   await p.click('.trait[data-v="wh"]');
@@ -695,15 +696,27 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await req(API + '/_cal', { add: { title: 'Event T', start: hr(10), end: hr(11) } });
     await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
     // a touch swipe on the first row whose text has the title: a positive distance goes right, a negative one left
-    const swipe = (title, dist) => b.evaluate(([t, d]) => {
+    const swipe = (title, dist) => b.evaluate(async ([t, d]) => {
       const r = [...document.querySelectorAll('.row[data-sw]')].find((x) => x.textContent.includes(t)), box = r.getBoundingClientRect(), y = box.top + box.height / 2, x0 = box.left + box.width * 0.5;
       const ev = (type, x) => r.querySelector('.body').dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7, pointerType: 'touch', clientX: x, clientY: y }));
-      ev('pointerdown', x0); for (let i = 1; i <= 6; i++) ev('pointermove', x0 + d * i / 6); ev('pointerup', x0 + d);
-    }, [title, dist]);
+      // at about 60 frames a second and an even pace, so the release velocity is that of a deliberate swipe, not a flick
+      const wait = () => new Promise((r) => setTimeout(r, 16));
+      ev('pointerdown', x0); for (let i = 1; i <= 12; i++) { await wait(); ev('pointermove', x0 + d * i / 12); } await wait(); await wait(); await wait(); await wait(); ev('pointerup', x0 + d);
+    }, [title, dist]).then(() => b.waitForTimeout(700));
     const swipeLeft = (title, dist) => swipe(title, -dist);
-    await swipeLeft('Event S', 40);
-    ok(await row(b, 'Event S').count() === 1, 'a short swipe leaves the event in place');
-    await swipeLeft('Event S', 200);
+    // the action button revealed on one side: a swipe to the left uncovers the panel on the right
+    const panel = (title, dir) => b.locator('.row[data-sw]', { hasText: title }).first().locator(dir > 0 ? '.swp.l button' : '.swp.r button');
+    await swipeLeft('Event S', 20);
+    ok(await row(b, 'Event S').count() === 1 && await panel('Event S', -1).count() === 0, 'a swipe shorter than the reveal line springs back and does nothing');
+    await swipeLeft('Event S', 70);
+    ok(await row(b, 'Event S').count() === 1 && (await panel('Event S', -1).textContent()) === 'Hide from today', 'a short swipe opens the action and leaves it to read: Hide from today');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    ok(await panel('Event S', -1).count() === 0 && await row(b, 'Event S').count() === 1, 'a tap elsewhere closes it without acting');
+    await swipeLeft('Event S', 70);
+    await panel('Event S', -1).click(); await b.waitForTimeout(700);
+    ok(await row(b, 'Event S').count() === 0, 'tapping the revealed button does the action');
+    await b.click('.toast [data-a="toast"]');
+    await swipeLeft('Event S', 300);
     ok(await row(b, 'Event S').count() === 0 && (await b.locator('.toast span').textContent()).startsWith('Cleared: Event S'), 'a swipe to the left clears the event, with Undo');
     await b.click('.toast [data-a="toast"]');
     ok(await row(b, 'Event S').count() === 1, 'Undo puts it back');
@@ -722,31 +735,40 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await req(API + '/_rows', { tab: 'Inbox', rows: [['', 'Task U alpha', '', 'Admin', 'Phone'], ['', 'Task V alpha', '', 'Admin', 'Phone']] });
     await req(API + '/_cal', { add: { title: 'Event W', start: hr(11), end: hr(12) } });
     await vis(b, '.stat').first().click(); await b.click('[data-a="syncnow"]'); await synced(b); await b.click('.sheet [data-a="setclose"]');
-    await swipe('Task U alpha', 200);
+    await swipe('Task U alpha', 60);
+    ok((await panel('Task U alpha', 1).textContent()) === 'Mark done', 'a task opened to the right reads Mark done');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    await swipe('Task U alpha', 300);
     await b.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
     dd = await dump();
     ok((dd.Tasks.find((r) => r[1] === 'Task U alpha') || [])[2] === 'Done' && (await b.locator('.toast span').textContent()).startsWith('Done: Task U alpha'), 'a task swiped right is done in the sheet, with Undo');
-    await swipe('Task V alpha', -200);
+    await swipe('Task V alpha', -60);
+    ok((await panel('Task V alpha', -1).textContent()) === 'Not today', 'a task opened to the left reads Not today');
+    await b.locator('.hdr h1').click(); await b.waitForTimeout(500);
+    await swipe('Task V alpha', -300);
     ok(await b.locator('.row:not(.off)', { hasText: 'Task V alpha' }).count() === 0 && (await b.locator('.toast span').textContent()).startsWith('Not today: Task V alpha'), 'a task swiped left leaves Today');
     await row(b, 'not fit now').locator('[data-a="link"]').click();
     ok((await row(b, 'Task V alpha').textContent()).includes('Not today'), 'it waits under Everything else, marked Not today');
     dd = await dump();
     ok((dd.Tasks.find((r) => r[1] === 'Task V alpha') || [])[2] === 'Open', 'Not today changes nothing in the sheet');
-    await swipe('Task V alpha', -200);
+    await swipe('Task V alpha', -300);
     ok(await b.locator('.sec', { hasText: 'Also fits' }).locator('.row', { hasText: 'Task V alpha' }).count() + await b.locator('.sec', { hasText: 'Next up' }).locator('.row', { hasText: 'Task V alpha' }).count() === 1, 'swiped left again, it is back on Today');
-    await swipe('Event W', 200);
-    ok(await row(b, 'Event W').count() === 0, 'an event that stands for no task clears with a swipe right as well');
-    const rightLabels = await b.evaluate(() => [...document.querySelectorAll('.row[data-sw]')].map((r) => r.dataset.sw + ':' + (r.dataset.swr || '') + '/' + (r.dataset.swl || '')));
-    ok(rightLabels.includes('t:Done/Not today') && rightLabels.some((x) => x === 'e:Clear/Clear'), 'rows carry their swipe meanings: ' + rightLabels.slice(0, 4).join(', '));
+    await swipe('Event W', 60);
+    ok((await panel('Event W', 1).textContent()) === 'Details', 'an event that stands for no task opens Details to the right, so the two sides never say the same thing');
+    await panel('Event W', 1).click(); await b.waitForTimeout(700);
+    ok(await b.locator('#detail').count() === 1 && await row(b, 'Event W').count() === 1, 'Details opens the event and keeps it on the Timeline');
+    await b.click('#detail [data-a="close"]'); await b.waitForTimeout(400);
+    ok(await b.locator('#detail').count() === 0 && await b.locator('.sheetg').count() === 0, 'the details sheet slides away and leaves nothing behind');
     await shot(b, 'p_cleared_events');
     // on a computer the same works as a click and drag with the mouse
     {
       const { ctx: cw, page: w } = await device(1280, 800);
       await vis(w, '.stat').first().click(); await w.fill('#code', API + '#' + key3); await w.click('[data-a="connect"]'); await synced(w); await w.click('.sheet [data-a="setclose"]');
       const drag = async (title, dist) => { const box = await w.locator('.row[data-sw]', { hasText: title }).first().locator('.body').boundingBox(); const x = box.x + box.width / 2, y = box.y + box.height / 2; await w.mouse.move(x, y); await w.mouse.down(); await w.mouse.move(x + dist / 2, y, { steps: 5 }); await w.mouse.move(x + dist, y, { steps: 5 }); await w.mouse.up(); };
-      await drag('Event S', -300);
+      await drag('Event S', -900);
+      await w.waitForTimeout(700);
       ok(await row(w, 'Event S').count() === 0 && await w.locator('#detail, .il').count() === 0, 'dragging an event to the left with the mouse clears it and opens no details');
-      await drag('Task V alpha', 300);
+      await drag('Task V alpha', 900); await w.waitForTimeout(700);
       await w.waitForFunction(() => !Object.keys(S.dirty).length && !S.busy, null, { timeout: 15000 });
       dd = await dump();
       ok((dd.Tasks.find((r) => r[1] === 'Task V alpha') || [])[2] === 'Done', 'dragging a task to the right with the mouse ticks it in the sheet');

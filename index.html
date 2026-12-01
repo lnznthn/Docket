@@ -128,10 +128,22 @@ h1,h2,h3,p{margin:0}
 .gss .m1,.gss .m2 span{text-decoration:underline dashed}
 .row[data-sw]{touch-action:pan-y;transition:transform .18s ease;overflow:visible}
 html.dragging,html.dragging *{user-select:none;-webkit-user-select:none;cursor:grabbing}
-.row.swr::before,.row.swl::after{position:absolute;top:0;bottom:0;width:120px;display:flex;align-items:center;font-size:13px;font-weight:600;color:#fff;background:var(--mut);pointer-events:none}
-.row.swr::before{content:attr(data-swr);right:100%;justify-content:flex-start;padding-left:16px}
-.row.swl::after{content:attr(data-swl);left:100%;justify-content:flex-end;padding-right:16px}
-.row.swr.far::before{background:var(--blue)}.row.swl.far::after{background:var(--ink);color:var(--card)}
+/* Swipe panels sit beside the row, a full row wide, so the action's colour fills everything the row uncovers. Its button rides the row's edge. */
+.swp{position:absolute;top:0;bottom:-1px;width:100%;display:flex;align-items:stretch;color:#fff;background:var(--swc,var(--mut))}
+.swp.l{right:100%;justify-content:flex-end}.swp.r{left:100%;justify-content:flex-start}
+.swp.ok{--swc:var(--ok);color:var(--card)}.swp.info{--swc:var(--blue);color:var(--card)}.swp.mute{--swc:#5B6270;color:#fff}
+.swp button{flex:none;min-width:96px;padding:0 16px;white-space:nowrap;border:0;background:none;color:inherit;font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:6px;transition:transform .16s cubic-bezier(.2,.8,.2,1)}
+.swp button svg{display:block}
+.swp.armed{filter:brightness(.88)}.swp.armed button{transform:scale(1.08)}
+.row.swiping,.row.swopen{z-index:1}
+/* Opening and closing sheets: the iOS sheet curve, a fade for the scrim. Gestures drive transforms directly, so these are transitions, never keyframes. */
+.scrim,.scrimg{transition:opacity .25s ease}
+.sheetg{position:fixed;z-index:7;pointer-events:none;overflow:hidden;background:var(--card)}
+.scrimg{position:fixed;inset:0;z-index:6;background:var(--scrim);pointer-events:none}
+.grab{flex:none;align-self:center;width:36px;height:5px;margin:-8px 0 2px;border-radius:3px;background:var(--line)}
+.lead:active .ring{transform:scale(.88)}.ring{transition:transform .12s ease,background-color .15s ease,border-color .15s ease}
+.toast.in{transition:transform .32s cubic-bezier(.32,.72,0,1),opacity .2s ease}
+@media (prefers-reduced-motion:reduce){.swp button,.ring,.scrim,.scrimg,.toast.in{transition:none}}
 .xhide{flex:none;width:36px;height:36px;margin-left:4px;padding:0;border:0;border-radius:8px;background:none;color:var(--mut);display:none;align-items:center;justify-content:center}
 .xhide.back{display:flex;width:auto;padding:0 8px;font-size:12px;font-weight:600;color:var(--ink)}
 @media (hover:hover){.row:hover .xhide,.xhide:focus-visible{display:flex}}
@@ -231,7 +243,7 @@ textarea.fld{padding:8px 12px;line-height:1.4;resize:none}
 .alist button.on{background:var(--sel);color:var(--selfg)}
 .notes{flex:1 1 auto;min-height:96px;display:flex;flex-direction:column;gap:4px}
 .notes textarea{flex:1 1 auto}
-.foot{display:flex;gap:8px}
+.foot{display:flex;gap:8px}.foot .btn{white-space:nowrap}
 .foot .btn{flex:1}
 .foot .btn.dark{flex:2}
 .gchip{min-height:44px;padding:0 12px;border:1px solid var(--ink);border-radius:999px;background:var(--card);font-size:13px;font-weight:600}
@@ -318,7 +330,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.8.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.9.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -838,14 +850,13 @@ function rowHtml(r, ed) {
     if (r.lid && !r.lwait) lead = '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.lid) + '" aria-label="' + esc((r.ldone ? 'Mark as not done: ' : 'Mark as done: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
     else if (r.links > 1) lead = '<button type="button" class="lead" data-a="bund" data-id="' + esc(r.id) + '" aria-expanded="' + !!r.bopen + '" aria-label="' + esc((r.bopen ? 'Hide the tasks of: ' : 'Tick the tasks of: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
     const clr = r.sw ? '<button type="button" class="xhide' + (r.cleared ? ' back' : '') + '" data-a="evhide" data-id="' + esc(r.id) + '" aria-label="' + esc((r.cleared ? 'Put back on today: ' : 'Clear from today: ') + r.title) + '">' + (r.cleared ? 'Put back' : XICON) + '</button>' : '';
-    const swr = r.lid && !r.lwait ? (r.ldone ? 'Reopen' : 'Done') : r.links > 1 ? 'Tasks' : 'Clear';
-    return '<div class="' + cls + (r.ldone || r.cleared ? ' off' : '') + '"' + (r.sw ? ' data-sw="e" data-sid="' + esc(r.id) + '" data-swr="' + (r.cleared ? 'Put back' : swr) + '" data-swl="' + (r.cleared ? 'Put back' : 'Clear') + '"' : '') + '>' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + clr + '</div>';
+    return '<div class="' + cls + (r.ldone || r.cleared ? ' off' : '') + '"' + (r.sw ? ' data-sw="e" data-sid="' + esc(r.id) + '" data-swl="1"' : '') + '>' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + clr + '</div>';
   }
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
   const label = (r.dropped ? 'Restore: ' : r.done ? 'Mark as not done: ' : 'Mark as done: ') + r.title;
   const onToday = S.ui.tab === 'today' && S.ui.range === 'today' && !r.kid;
-  const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '" data-swr="' + (r.done ? 'Reopen' : 'Done') + '"' + (onToday && !r.done ? ' data-swl="' + (r.off2 ? 'Put back' : 'Not today') + '"' : '');
+  const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '"' + (onToday && !r.done ? ' data-swl="1"' : '');
   return '<div class="' + cls + '"' + sw + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
     + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Hide ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Hide' : '+' + r.more) + '</button>' : '')
     + '<' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>'
@@ -1161,9 +1172,98 @@ function render() {
   if (ev && !w) h += '<button type="button" class="scrim" data-a="close" aria-label="Close the details"></button><div class="sheet" id="detail" role="dialog" aria-label="Event details">' + eventHtml(D, ev) + '</div>';
   if (S.ui.adding) h += addHtml();
   if (S.ui.settings) h += settingsHtml();
+  const was = sheetSnap();
   $('#app').innerHTML = h;
   restoreFocus(keep);
+  afterRender(was);
 }
+
+// ---- Sheets and toasts in motion. A redraw replaces every element, so motion is added afterwards by comparing with what was on screen:
+// a sheet that was not there slides up (scales in on a computer), and one that went away leaves as a copy that slides down and is removed.
+let lastToast = '', noExit = false;
+const sheetKey = (el) => (el ? el.getAttribute('aria-label') || 'sheet' : '');
+function sheetSnap() {
+  const sh = document.querySelector('#app .sheet');
+  if (!sh || RM.matches) return { key: sheetKey(sh) };
+  const cs = getComputedStyle(sh), sc = document.querySelector('#app .scrim');
+  return { key: sheetKey(sh), el: sh, rect: sh.getBoundingClientRect(), dy: /translateY\((-?[\d.]+)px\)/.test(sh.style.transform) ? +RegExp.$1 : 0, scrim: sc ? +getComputedStyle(sc).opacity : 0,
+    css: { padding: cs.padding, borderRadius: cs.borderRadius, border: cs.border, display: cs.display, flexDirection: cs.flexDirection, gap: cs.gap, boxShadow: cs.boxShadow } };
+}
+function afterRender(was) {
+  reopenSwipe();
+  const sh = document.querySelector('#app .sheet'), key = sheetKey(sh);
+  if (sh && !wide() && !sh.querySelector(':scope > .grab')) sh.insertAdjacentHTML('afterbegin', '<div class="grab" aria-hidden="true"></div>');
+  if (was.el && key !== was.key && !noExit) leaveSheet(was);
+  noExit = false;
+  if (sh && key !== was.key && !RM.matches) enterSheet(sh);
+  const t = document.querySelector('#app .toast'), tk = t ? t.firstChild.textContent : '';
+  if (t && tk !== lastToast && !RM.matches) {
+    const base = wide() ? 'translateX(-50%) ' : '';
+    t.style.transform = base + 'translateY(16px)'; t.style.opacity = '0'; void t.offsetHeight;
+    t.classList.add('in'); t.style.transform = ''; t.style.opacity = '';
+  }
+  lastToast = tk;
+}
+function enterSheet(sh) {
+  const sc = sh.previousElementSibling && sh.previousElementSibling.classList.contains('scrim') ? sh.previousElementSibling : null, w = wide();
+  sh.style.transition = 'none'; sh.style.transform = w ? 'translateX(-50%) translateY(10px) scale(.98)' : 'translateY(100%)'; if (w) sh.style.opacity = '0';
+  if (sc) { sc.style.transition = 'none'; sc.style.opacity = '0'; }
+  void sh.offsetHeight;
+  sh.style.transition = w ? 'transform .2s cubic-bezier(.2,.8,.2,1), opacity .2s ease' : 'transform .42s cubic-bezier(.32,.72,0,1)';
+  sh.style.transform = ''; sh.style.opacity = '';
+  if (sc) { sc.style.transition = ''; sc.style.opacity = ''; }
+  setTimeout(() => { if (sh.isConnected && !sh.style.transform) sh.style.transition = ''; }, 450);
+}
+function leaveSheet(was) {
+  const w = wide(), r = was.rect, g = document.createElement('div');
+  g.className = 'sheetg'; g.setAttribute('aria-hidden', 'true'); g.inert = true; g.innerHTML = was.el.innerHTML;
+  g.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+  Object.assign(g.style, was.css, { left: r.left + 'px', top: (r.top - was.dy) + 'px', width: r.width + 'px', height: r.height + 'px', transform: 'translateY(' + was.dy + 'px)' });
+  document.body.appendChild(g);
+  const sg = was.scrim ? document.createElement('div') : null;
+  if (sg) { sg.className = 'scrimg'; sg.style.opacity = String(was.scrim); document.body.appendChild(sg); }
+  void g.offsetHeight;
+  g.style.transition = w ? 'transform .15s ease-in, opacity .15s ease-in' : 'transform .3s cubic-bezier(.32,.72,0,1)';
+  g.style.transform = w ? 'translateY(8px) scale(.98)' : 'translateY(' + Math.max(r.height, window.innerHeight - r.top + was.dy) + 'px)';
+  if (w) g.style.opacity = '0';
+  if (sg) sg.style.opacity = '0';
+  setTimeout(() => { g.remove(); if (sg) sg.remove(); }, 340);
+}
+// A sheet on a phone can be dragged down to close: it follows the finger, closes past a quarter of its height or on a downward flick,
+// and springs back otherwise. Dragging up gives a little and no more. A drag only starts at the top of a scrolled sheet, and never in a field.
+const SD = { d: null };
+document.addEventListener('touchstart', (e) => {
+  const sh = e.target.closest && e.target.closest('#app .sheet');
+  SD.d = sh && !wide() && e.touches.length === 1 && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) ? { sh: sh, x0: e.touches[0].clientX, y0: e.touches[0].clientY, y: 0, on: false, pts: [] } : null;
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  const d = SD.d; if (!d) return;
+  const t = e.touches[0], dy = t.clientY - d.y0, dx = t.clientX - d.x0;
+  if (!d.on) {
+    if (dy > 8 && dy > Math.abs(dx) && d.sh.scrollTop <= 0) { d.on = true; d.y0 = t.clientY; d.sh._spring = 0; d.sh.style.transition = 'none'; d.sc = d.sh.previousElementSibling; }
+    else if (Math.abs(dy) > 8 || Math.abs(dx) > 8) { SD.d = null; return; } else return;
+  }
+  e.preventDefault();
+  let y = t.clientY - d.y0; if (y < 0) y *= 0.2;
+  d.y = y; d.sh.style.transform = 'translateY(' + y + 'px)';
+  if (d.sc && d.sc.classList.contains('scrim')) { d.sc.style.transition = 'none'; d.sc.style.opacity = String(Math.max(0, 1 - y / d.sh.offsetHeight)); }
+  d.pts.push([performance.now(), t.clientY]); if (d.pts.length > 6) d.pts.shift();
+}, { passive: false });
+['touchend', 'touchcancel'].forEach((n) => document.addEventListener(n, () => {
+  const d = SD.d; SD.d = null;
+  if (!d || !d.on) return;
+  const p = d.pts, v = p.length > 1 ? (p[p.length - 1][1] - p[0][1]) / Math.max(1, p[p.length - 1][0] - p[0][0]) : 0, h = d.sh.offsetHeight, sc = d.sc && d.sc.classList.contains('scrim') ? d.sc : null;
+  if (n === 'touchend' && (d.y > h * 0.25 || v > 0.5)) {
+    const act = sc && sc.dataset.a;
+    d.sh.style.transition = 'transform .24s cubic-bezier(.32,.72,0,1)'; d.sh.style.transform = 'translateY(' + (h + 24) + 'px)';
+    if (sc) { sc.style.transition = 'opacity .24s ease'; sc.style.opacity = '0'; }
+    SW.until = Date.now() + 400; SW.eat = true;
+    setTimeout(() => { noExit = true; if (act && ACT[act]) ACT[act](sc); render(); }, 230);
+  } else {
+    springTo(d.sh, 'y', d.y, 0, v, 0.15, () => { d.sh.style.transform = ''; });
+    if (sc) { sc.style.transition = ''; sc.style.opacity = ''; }
+  }
+}));
 // A redraw replaces every element, so the scroll positions and the field being typed in are put back afterwards.
 function keepFocus() {
   const a = document.activeElement, out = { scroll: {} };
@@ -1191,7 +1291,7 @@ function redrawLists() {
 // so it can never swallow a tap or close the keyboard.
 let pointerDown = false, wantRender = false;
 const typing = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox'; };
-function softRender() { if (pointerDown || typing()) { wantRender = true; return; } wantRender = false; render(); }
+function softRender() { if (pointerDown || typing() || SW.removing) { wantRender = true; return; } wantRender = false; render(); }
 document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
 ['pointerup', 'pointercancel'].forEach((ev) => document.addEventListener(ev, () => { pointerDown = false; if (wantRender) setTimeout(softRender, 80); }, true));
 let toastTimer = 0;
@@ -1333,7 +1433,10 @@ const ACT = {
   toastx() { S.ui.toast = null; }
 };
 document.addEventListener('click', (e) => {
-  if (Date.now() < swipeUntil && swipeRow && swipeRow.contains(e.target)) { e.preventDefault(); return; }
+  if (Date.now() < SW.until && ((SW.row && SW.row.contains(e.target)) || SW.eat)) { SW.eat = false; e.preventDefault(); return; }
+  SW.eat = false;
+  const sb = e.target.closest('.swp [data-a="swact"]');
+  if (sb) { const row = sb.closest('.row[data-sw]'); if (row) commitSwipe(row, sb.dataset.side, 0); return; }
   if (/^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   const el = e.target.closest('[data-a]');
   if (!el || !ACT[el.dataset.a]) return;
@@ -1403,45 +1506,144 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { if (S.ui.selecting && !S.ui.settings && !S.ui.adding) ACT.selmode(); else if (S.ui.settings) S.ui.settings = false; else if (S.ui.adding) S.ui.adding = false; else if (S.ui.detail || S.ui.ev) ACT.close(); else return; render(); }
 });
 // Dragging the handle between the home columns resizes them at once; the width is saved when the drag ends.
-// Swipes on rows that carry data-sw (the kind, t or e) and data-sid: a finger or pen on a phone, a click and drag with the mouse on a computer.
-// Vertical movement scrolls as usual, and a drag that starts in a text field is left to the field.
-// Right is "done", left is "not now": a task swipes right to tick it and left to leave Today; an event swipes left to clear it from today,
-// and right to tick its one task, open its several, or clear it when it stands for no task.
-let swipe = null, swipeRow = null, swipeUntil = 0;
-const SWIPE_MIN = (r) => Math.min(96, r.offsetWidth * 0.3);
+// ---- Motion helpers: a damped spring seeded with the release velocity, and the user's reduced-motion setting.
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+let springSeq = 0;
+// Moves el's transform along one axis from `from` to `to` (px), starting at velocity v (px/ms). bounce 0 settles without overshoot.
+function springTo(el, axis, from, to, v, bounce, done) {
+  const set = (x) => { el.style.transform = axis === 'x' ? 'translateX(' + x + 'px)' : 'translateY(' + x + 'px)'; };
+  if (RM.matches) { set(to); if (done) done(); return; }
+  const k = 520, zeta = 1 - Math.min(0.5, bounce || 0), c = 2 * Math.sqrt(k) * zeta;
+  let x = from, vel = (v || 0) * 1000, last = performance.now(), id = ++springSeq;
+  el._spring = id;
+  const step = (now) => {
+    if (el._spring !== id) return;
+    const dt = Math.min(0.032, (now - last) / 1000); last = now;
+    const a = -k * (x - to) - c * vel; vel += a * dt; x += vel * dt;
+    if (Math.abs(x - to) < 0.5 && Math.abs(vel) < 20) { set(to); el._spring = 0; if (done) done(); return; }
+    set(x); requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) {} };
+
+// ---- Swipe actions on rows. A row carries data-sw (t for a task, e for an event) and data-sid; what each side does is decided here.
+// Right means done, left means not now. Each action names its effect, so the label can be read before anything happens.
+// The gesture has two stages, as in iOS Mail: a short swipe opens the action button and leaves it there to read and tap;
+// a long swipe past the commit line (the button pops when it is reached) does it on release. Finger, pen and mouse work alike.
+const SW = { open: null, drag: null, until: 0, row: null };
+const REVEAL = 36, FLICK = 0.35;
+// How far a row opens on one side: the width of the button it uncovers, so the whole label shows.
+const openW = (row, side) => { const b = row.querySelector(':scope > .swp.' + (side === 'r' ? 'l' : 'r') + ' button'); return b ? Math.ceil(b.offsetWidth) : 96; };
+function swipeActions(kind, id) {
+  const out = { r: null, l: null }, onToday = S.ui.tab === 'today' && S.ui.range === 'today';
+  if (kind === 't') {
+    const t = taskById(id); if (!t || t.status === 'dropped') return out;
+    out.r = t.status === 'done' ? { label: 'Reopen', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark done', tone: 'ok', icon: true, removes: onToday, run: () => finish(t) };
+    if (onToday && t.status === 'open') out.l = S.hidden[offKey(id)] ? { label: 'Back on today', tone: 'info', removes: true, run: () => notToday(id) } : { label: 'Not today', tone: 'mute', removes: true, run: () => notToday(id) };
+    return out;
+  }
+  const e = S.events.filter((x) => x.key === id)[0]; if (!e) return out;
+  const D = derive(), ts = (e.tasks || []).map((x) => D.byId[x]).filter(Boolean), cleared = !!S.hidden[id];
+  if (ts.length === 1 && !D.blocked(ts[0])) { const t = ts[0], done = D.closed(t); out.r = done ? { label: 'Reopen task', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark task done', tone: 'ok', icon: true, removes: !S.ui.open.offev, run: () => finish(t) }; }
+  else if (ts.length > 1) { const op = !!S.ui.open['b:' + id]; out.r = { label: op ? 'Hide its tasks' : 'Show ' + ts.length + ' tasks', tone: 'info', removes: false, run: () => { S.ui.open['b:' + id] = !op; } }; }
+  else out.r = { label: 'Details', tone: 'info', removes: false, run: () => Object.assign(S.ui, { ev: id, detail: '', picker: '' }) };
+  out.l = cleared ? { label: 'Put back', tone: 'info', removes: false, run: () => clearEvent(id) } : { label: 'Hide from today', tone: 'mute', removes: !S.ui.open.offev, run: () => clearEvent(id) };
+  return out;
+}
+const rowOf = (sid) => [].filter.call(document.querySelectorAll('.row[data-sw]'), (r) => r.dataset.sid === sid)[0];
+function panels(row, acts) {
+  [].forEach.call(row.querySelectorAll(':scope > .swp'), (p) => p.remove());
+  [['l', acts.r], ['r', acts.l]].forEach(([side, a]) => {
+    if (!a) return;
+    const p = document.createElement('div');
+    p.className = 'swp ' + side + ' ' + a.tone;
+    p.innerHTML = '<button type="button" data-a="swact" data-side="' + (side === 'l' ? 'r' : 'l') + '" tabindex="-1">' + (a.icon ? CHECK.replace(/width="\d+" height="\d+"/, 'width="16" height="16"') : '') + '<span>' + esc(a.label) + '</span></button>';
+    row.appendChild(p);
+  });
+}
+const rowX = (row) => { const m = /translateX\((-?[\d.]+)px\)/.exec(row.style.transform || ''); return m ? +m[1] : 0; };
+function setRowX(row, x) { row.style.transform = x ? 'translateX(' + x + 'px)' : ''; }
+// Closes the open row, if any, with a spring. Returns true when one was open.
+function closeSwipe(v) {
+  const o = SW.open; if (!o) return false;
+  SW.open = null;
+  const row = rowOf(o.sid); if (!row) return true;
+  row.classList.remove('swopen');
+  springTo(row, 'x', rowX(row), 0, v || 0, 0, () => { if (!SW.open || SW.open.sid !== o.sid) { panels(row, {}); setRowX(row, 0); row.classList.remove('swiping'); } });
+  return true;
+}
+// Runs the action on one side. A removing action slides the row away and folds its height first, so the list closes up smoothly.
+function commitSwipe(row, side, v) {
+  const acts = swipeActions(row.dataset.sw, row.dataset.sid), a = side === 'r' ? acts.r : acts.l;
+  SW.open = null; row.classList.remove('swopen');
+  if (!a) { springTo(row, 'x', rowX(row), 0, v, 0.15, () => { panels(row, {}); setRowX(row, 0); }); return; }
+  const finishUp = () => { SW.removing = false; a.run(); render(); };
+  if (!a.removes) { springTo(row, 'x', rowX(row), 0, v, 0.15, () => { panels(row, {}); setRowX(row, 0); finishUp(); }); return; }
+  const w = row.offsetWidth, dir = side === 'r' ? 1 : -1;
+  if (RM.matches) { finishUp(); return; }
+  SW.removing = true;
+  row.style.transition = 'transform .2s cubic-bezier(.32,.72,0,1)'; setRowX(row, dir * w);
+  setTimeout(() => {
+    row.style.transition = 'height .22s cubic-bezier(.32,.72,0,1), min-height .22s cubic-bezier(.32,.72,0,1)';
+    row.style.height = row.offsetHeight + 'px'; row.style.minHeight = '0'; void row.offsetHeight; row.style.height = '0px'; row.style.borderBottomWidth = '0';
+    setTimeout(finishUp, 230);
+  }, 190);
+}
 document.addEventListener('pointerdown', (e) => {
-  const r = e.target.closest && e.target.closest('.row[data-sw]');
-  const field = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), mouse = e.pointerType === 'mouse';
-  swipe = r && !field && !S.ui.selecting && (!mouse || e.button === 0) ? { r: r, id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, on: false, mouse: mouse } : null;
+  const row = e.target.closest && e.target.closest('.row[data-sw]'), mouse = e.pointerType === 'mouse';
+  // A press outside the open row closes it, and that press does nothing else.
+  if (SW.open && (!row || row.dataset.sid !== SW.open.sid)) { closeSwipe(); SW.until = Date.now() + 400; SW.row = null; SW.eat = true; }
+  if (!row || SW.removing || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.closest('.swp') || S.ui.selecting || (mouse && e.button !== 0)) { SW.drag = null; return; }
+  SW.drag = { row: row, id: e.pointerId, x0: e.clientX, y0: e.clientY, base: rowX(row), x: rowX(row), on: false, mouse: mouse, pts: [], acts: null, armed: '' };
 });
 document.addEventListener('pointermove', (e) => {
-  if (!swipe || e.pointerId !== swipe.id) return;
-  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, r = swipe.r;
-  if (!swipe.on) { if (Math.abs(dx) > 12 && Math.abs(dx) > 1.5 * Math.abs(dy)) { swipe.on = true; document.documentElement.classList.add('dragging'); } else if (Math.abs(dy) > 12) { swipe = null; return; } else return; }
-  if (swipe.mouse) e.preventDefault();
-  swipe.dx = dx < 0 ? (r.dataset.swl ? dx : 0) : (r.dataset.swr ? dx : 0);
-  r.style.transition = 'none'; r.style.transform = 'translateX(' + swipe.dx + 'px)';
-  r.classList.toggle('swr', swipe.dx > 0); r.classList.toggle('swl', swipe.dx < 0); r.classList.toggle('far', Math.abs(swipe.dx) >= SWIPE_MIN(r));
+  const d = SW.drag; if (!d || e.pointerId !== d.id) return;
+  const dx = e.clientX - d.x0, dy = e.clientY - d.y0, row = d.row;
+  if (!d.on) {
+    if (Math.abs(dx) > 10 && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      d.on = true; d.acts = swipeActions(row.dataset.sw, row.dataset.sid);
+      row._spring = 0; row.style.transition = 'none'; row.classList.add('swiping'); panels(row, d.acts); document.documentElement.classList.add('dragging');
+      if (SW.open && SW.open.sid === row.dataset.sid) SW.open = null;
+      d.x0 = e.clientX - (d.base ? 0 : Math.sign(dx) * 10);
+    } else if (Math.abs(dy) > 10) { SW.drag = null; return; } else return;
+  }
+  if (d.mouse) e.preventDefault();
+  const w = row.offsetWidth, commitAt = Math.max(150, w * 0.5), limit = w * 0.9;
+  let x = d.base + (e.clientX - d.x0);
+  if ((x > 0 && !d.acts.r) || (x < 0 && !d.acts.l)) x = x * 0.12; // nothing on that side: it gives a little and springs back
+  if (Math.abs(x) > limit) x = Math.sign(x) * (limit + (Math.abs(x) - limit) * 0.2); // rubber band past the edge
+  d.x = x; setRowX(row, x);
+  d.pts.push([performance.now(), e.clientX]); if (d.pts.length > 6) d.pts.shift();
+  const armed = x >= commitAt && d.acts.r ? 'r' : x <= -commitAt && d.acts.l ? 'l' : '';
+  if (armed !== d.armed) { d.armed = armed; [].forEach.call(row.querySelectorAll(':scope > .swp'), (p) => p.classList.toggle('armed', !!armed && p.classList.contains(armed === 'r' ? 'l' : 'r'))); if (armed) buzz(); }
 });
-['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, () => {
-  const s = swipe; swipe = null;
-  if (!s || !s.on) return;
-  const r = s.r, far = n === 'pointerup' && Math.abs(s.dx) >= SWIPE_MIN(r);
-  swipeRow = r; swipeUntil = Date.now() + 400; document.documentElement.classList.remove('dragging');
-  r.style.transition = ''; r.style.transform = ''; r.classList.remove('swr', 'swl', 'far');
-  if (!far) return;
-  if (s.dx > 0) swipedRight(r.dataset.sw, r.dataset.sid); else swipedLeft(r.dataset.sw, r.dataset.sid);
-  render();
+['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, (e) => {
+  const d = SW.drag; SW.drag = null;
+  if (!d || !d.on) return;
+  document.documentElement.classList.remove('dragging');
+  SW.row = d.row; SW.until = Date.now() + 400;
+  const row = d.row, p = d.pts, v = p.length > 1 ? (p[p.length - 1][1] - p[0][1]) / Math.max(1, p[p.length - 1][0] - p[0][0]) : 0;
+  row.style.transition = '';
+  if (n === 'pointerup' && d.armed) { commitSwipe(row, d.armed, v); return; }
+  const side = d.x > 0 ? 'r' : 'l', has = side === 'r' ? d.acts.r : d.acts.l;
+  const toward = side === 'r' ? v > FLICK : v < -FLICK, away = side === 'r' ? v < -FLICK : v > FLICK;
+  if (n === 'pointerup' && has && !away && (Math.abs(d.x) > REVEAL || toward)) {
+    const to = side === 'r' ? openW(row, 'r') : -openW(row, 'l');
+    SW.open = { sid: row.dataset.sid, side: side, x: to }; row.classList.add('swopen');
+    [].forEach.call(row.querySelectorAll('.swp button'), (b) => { b.tabIndex = 0; });
+    springTo(row, 'x', d.x, to, v, 0.2);
+  } else { SW.open = null; springTo(row, 'x', d.x, 0, v, 0.15, () => { if (!SW.open) { panels(row, {}); row.classList.remove('swiping'); } }); }
 }));
-function swipedRight(kind, id) {
-  if (kind === 't') { const t = taskById(id); if (t) finish(t); return; }
-  const e = S.events.filter((x) => x.key === id)[0]; if (!e) return;
-  const D = derive(), ts = (e.tasks || []).map((x) => D.byId[x]).filter(Boolean);
-  if (ts.length === 1 && !D.blocked(ts[0])) finish(ts[0]);
-  else if (ts.length > 1) S.ui.open['b:' + id] = true;
-  else clearEvent(id);
+// A scroll of the list closes an open row, as native lists do.
+document.addEventListener('scroll', () => { if (SW.open && !SW.drag) closeSwipe(); }, true);
+// After a redraw an open row is drawn open again, so a background sync never snaps it shut under the finger.
+function reopenSwipe() {
+  const o = SW.open; if (!o) return;
+  const row = rowOf(o.sid); if (!row) { SW.open = null; return; }
+  panels(row, swipeActions(row.dataset.sw, row.dataset.sid)); row.classList.add('swiping', 'swopen'); setRowX(row, o.x);
+  [].forEach.call(row.querySelectorAll('.swp button'), (b) => { b.tabIndex = 0; });
 }
-function swipedLeft(kind, id) { if (kind === 't') notToday(id); else clearEvent(id); }
 let dragSplit = null;
 const setSplit = (el, pct) => { S.ui.split = Math.round(Math.max(25, Math.min(75, pct)) * 10) / 10; el.previousElementSibling.style.flex = '0 1 ' + S.ui.split + '%'; };
 document.addEventListener('pointerdown', (e) => { const s = e.target.closest && e.target.closest('.split'); if (!s) return; e.preventDefault(); dragSplit = s; document.body.style.userSelect = 'none'; });
