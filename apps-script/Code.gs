@@ -9,7 +9,7 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.8.0';
+var VERSION_ = '1.13.0';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
@@ -831,11 +831,60 @@ function dayStep_(incoming, state) {
   return { date: today, ticks: day.v[1] ? day.v[1].split(',') : [], stamp: day.v[5] };
 }
 
+/**
+ * The owner's own order for a day, dragged on a device, so it follows him to his other devices. It is kept in the script's properties, outside the sheet's cells,
+ * by date, for yesterday, today and tomorrow of this script's clock only (devices near midnight or in another time zone may be a day apart); older dates are dropped.
+ * Each request works on its own date alone, list by list: each list (due, core, any, next, fits, home) carries its own stamp, a later stamp replaces that list,
+ * an earlier one is ignored, a list the request does not name is kept, and null ids mean the list went back to no order of its own.
+ * A stamp must be an ISO time in UTC no more than a day ahead of this clock. When the stored value would grow past one property, the oldest other date goes first;
+ * a list that cannot fit even then is refused. It never touches a task or the saved order.
+ * Returns the order for the request's date (today when it names none), and in `seen` the stamp of every list processed against that date, whatever became of it.
+ */
+var STAMP_ = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+function orderStep_(incoming) {
+  var props = PropertiesService.getScriptProperties(), today = ymd_(new Date()), lo = addDaysYmd_(today, -1), hi = addDaysYmd_(today, 1), raw = null, dates = {}, seen = {};
+  var name = /^[a-z]{1,12}$/, bytes = function (o) { return unescape(encodeURIComponent(JSON.stringify(o))).length; }, MAX = 8500;
+  try { raw = JSON.parse(props.getProperty('DAY_ORDER') || 'null'); } catch (err) { raw = null; }
+  // The stored value is { dates: { yyyy-mm-dd: { lists } } }; a value from one date alone, { date, lists }, reads as that date's entry.
+  var stored = {};
+  if (raw && typeof raw === 'object') { if (raw.dates && typeof raw.dates === 'object') stored = raw.dates; else if (dateOk_(s_(raw.date))) stored[s_(raw.date)] = raw; }
+  Object.keys(stored).forEach(function (d) {
+    var e = stored[d], lists = {};
+    if (!dateOk_(d) || d < lo || d > hi || !e || !e.lists || typeof e.lists !== 'object') return;
+    Object.keys(e.lists).forEach(function (k) { var x = e.lists[k]; if (name.test(k) && x && typeof x === 'object' && STAMP_.test(s_(x.stamp)) && (x.ids === null || Array.isArray(x.ids))) lists[k] = { stamp: s_(x.stamp), ids: x.ids }; });
+    dates[d] = { lists: lists };
+  });
+  var asked = incoming && typeof incoming === 'object' ? dateOk_(s_(incoming.date)) : '', date = asked || today;
+  var src = asked && incoming.lists && typeof incoming.lists === 'object' && !Array.isArray(incoming.lists) ? incoming.lists : {};
+  var limit = new Date().getTime() + 86400000, changed = false, day = { lists: {} };
+  if (date >= lo && date <= hi) {
+    day = dates[date] || { lists: {} };
+    Object.keys(src).slice(0, 12).forEach(function (k) {
+      var x = src[k], stamp = x && typeof x === 'object' ? text_(x.stamp, 30) : '';
+      if (!name.test(k)) return;
+      seen[k] = stamp;
+      if (!STAMP_.test(stamp) || !(Date.parse(stamp) <= limit) || (x.ids !== null && !Array.isArray(x.ids))) return;
+      var was = day.lists[k];
+      if (was && !(stamp > was.stamp)) return;
+      day.lists[k] = { stamp: stamp, ids: x.ids === null ? null : x.ids.slice(0, 300).map(function (y) { return text_(y, 120); }) };
+      var alone = {}; alone[date] = day;
+      // A list that cannot fit even with this date alone stays on its device; otherwise the oldest other dates make room.
+      if (bytes({ dates: alone }) > MAX) { if (was) day.lists[k] = was; else delete day.lists[k]; return; }
+      dates[date] = day;
+      var others = Object.keys(dates).filter(function (d) { return d !== date; }).sort();
+      while (bytes({ dates: dates }) > MAX && others.length) delete dates[others.shift()];
+      changed = true;
+    });
+  }
+  if (changed || (raw && JSON.stringify(raw) !== JSON.stringify({ dates: dates }))) props.setProperty('DAY_ORDER', JSON.stringify({ dates: dates }));
+  return { date: date, lists: day.lists, seen: seen };
+}
+
 /* ---------- sync ---------- */
 
 /**
  * One request does everything: it applies Inbox, Edits and Order, takes the phone's changed tasks (the newer copy of a task wins),
- * moves routines, saves new rules, reconciles calendar blocks, records the day, refreshes Index, Events and Changes,
+ * moves routines, saves new rules, reconciles calendar blocks, records the day and the owner's order for it, refreshes Index, Events and Changes,
  * and answers with the whole current state.
  */
 function sync_(body) {
@@ -852,6 +901,9 @@ function sync_(body) {
   calendar_(state, touched, warn);
   applyEvents_(body.events, warn);
   var day = dayStep_(body.day, state);
+  var order;
+  // The order is a convenience: a fault in it must not cost the rest of the sync, whose reply then carries no order.
+  try { order = orderStep_(body.order); } catch (err) { order = undefined; }
   if (Object.keys(touched).length) { writeTasks_(state, touched); writeBrowse_(state.list); writeIndex_(state.list); }
   var events = events_(state, warn);
   trackEvents_(events);
@@ -862,6 +914,6 @@ function sync_(body) {
   return {
     version: VERSION_, now: now_(), today: ymd_(new Date()),
     tasks: state.list.filter(function (t) { return t.status === 'open' || (t.doneAt || t.updated) >= cut; }).map(strip),
-    routines: routines.map(strip), rules: rules.rules.map(strip), words: rules.words, settings: set, events: events, day: day, warn: warn
+    routines: routines.map(strip), rules: rules.rules.map(strip), words: rules.words, settings: set, events: events, day: day, order: order, warn: warn
   };
 }

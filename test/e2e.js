@@ -841,7 +841,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
       dd = await dump();
       ok((dd.Tasks.find((r) => r[1] === 'Task V alpha') || [])[2] === 'Done', 'dragging a task to the right with the mouse ticks it in the sheet');
       ok(await w.evaluate(() => !document.documentElement.classList.contains('dragging') && !String(getSelection())), 'a mouse drag selects no text and leaves no drag state');
-      // long-press reorder: hold a row, drag it below the next one; the order is kept for the day on the device and nothing goes to the sheet
+      // long-press reorder: hold a row, drag it below the next one; the order is kept for the day and is not an edit of any task
       {
         await w.evaluate(() => { S.tasks.forEach((t) => { delete S.dirty[t.id]; }); S.dirty = {}; save(); });
         const heads = () => w.evaluate(() => { const o = {}; document.querySelectorAll('.row[data-rid]').forEach((r) => { (o[r.dataset.ro] = o[r.dataset.ro] || []).push(r.dataset.rid); }); return o; });
@@ -862,7 +862,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
           const after = await heads();
           ok(after[ro].indexOf(a) === 1 && after[ro][0] === b2, 'dragging a row down past the next one with the mouse swaps them');
           ok(await w.evaluate(() => !document.documentElement.classList.contains('reordering') && !document.querySelector('.row.lift') && !document.querySelector('.row[style*="transform"]')), 'the drag leaves no state or offsets behind');
-          ok(await w.evaluate(() => Object.keys(S.dirty).length === 0 && !S.day.dirty), 'a reorder is not an edit and goes nowhere near the sheet');
+          ok(await w.evaluate(() => Object.keys(S.dirty).length === 0 && !S.day.dirty), 'a reorder is not an edit of a task and leaves the ticks alone');
           ok((await w.locator('.toast span').textContent()).startsWith('Moved: '), 'a reorder offers Undo');
           await w.reload(); await w.waitForTimeout(800);
           ok((await heads())[ro].slice(0, 2).join() === [b2, a].join(), 'the order holds after a reload');
@@ -930,7 +930,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     ok((await seq(h, '#main')).join() === s.join() && (await h.locator('.hdr h1').textContent()) === 'Today', 'with the sections set to the week, the one list still lists today');
     await tab(h, 'today'); await h.selectOption('[data-c="trange"]', 'today'); await tab(h, 'home');
 
-    // dragging with the mouse moves one item, with Undo; the order is kept for the day on the device
+    // dragging with the mouse moves one item, with Undo; the order is kept for the day
     const moveRow = async (t, to, below) => {
       const r1 = await rowH(t).boundingBox(), r2 = await rowH(to).boundingBox(), x = r1.x + 80, y = r1.y + r1.height / 2;
       await h.mouse.move(x, y); await h.mouse.down();
@@ -1067,6 +1067,118 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await w.evaluate(() => { S.ui.tab = 'home'; render(); });
     ok((await texts(w, '.coltitle')).join('|') === 'Home|Today' && await w.locator('.side [data-a="tab"][data-v="today"].on').count() === 1, 'Home on a wide screen is the same split, with Today and Home marked in the side bar');
     await WC.close();
+  }
+
+  // ---- the day's order follows the owner to his other devices through the sheet, list by list (placeholder data)
+  {
+    const key5 = await req(API + '/_reset');
+    const st = new Date().toISOString(), mk = (n, extra) => Object.assign({ id: 'To' + n, t: 'Task O' + n, status: 'open', tier: 'Active', dom: 'Personal', wh: 'Phone', created: new Date(Date.now() - (10 - n) * 60000).toISOString(), updated: st }, extra || {});
+    await req(API, { key: key5, action: 'sync', tasks: [mk(1), mk(2), mk(3), mk(4), mk(5, { date: today }), mk(6, { date: today })] });
+    const isApi = (u) => u.port === String(API_PORT);
+    const open = async () => {
+      const dv = await device(390, 1000);
+      await vis(dv.page, '.stat').first().click(); await dv.page.fill('#code', API + '#' + key5); await dv.page.click('[data-a="connect"]'); await synced(dv.page); await dv.page.click('.sheet [data-a="setclose"]');
+      return dv;
+    };
+    const list = (page, ro) => page.locator('.row[data-ro="' + ro + '"]').evaluateAll((els) => els.map((r) => r.dataset.rid));
+    const move = async (page, ro, id, above) => {
+      const r1 = await page.locator('.row[data-ro="' + ro + '"][data-rid="' + id + '"]').boundingBox(), r2 = await page.locator('.row[data-ro="' + ro + '"][data-rid="' + above + '"]').boundingBox(), x = r1.x + 80, y = r1.y + r1.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, r2.y + r2.height * 0.2, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(600);
+    };
+    const unsent = (page) => page.evaluate(() => Object.keys(S.orderAt.lists).filter((k) => S.orderAt.lists[k].dirty));
+    const settled = (page) => page.waitForFunction(() => !S.busy && !Object.keys(S.orderAt.lists).some((k) => S.orderAt.lists[k].dirty), null, { timeout: 15000 });
+    const refresh = async (page) => { await page.click('.hdr [data-a="refresh"]'); await page.waitForTimeout(300); await page.waitForFunction(() => !S.busy, null, { timeout: 15000 }); };
+    const sheetOrder = async () => JSON.parse(await req(API, { key: key5, action: 'sync' })).data.order;
+    const sheetIds = async (ro) => { const x = (await sheetOrder()).lists[ro]; return x ? x.ids : undefined; };
+    const { ctx: AC, page: a } = await open(), { ctx: BC, page: b } = await open();
+    const n0 = await list(a, 'next'), u0 = await list(a, 'due');
+    ok(n0.length === 3 && u0.length === 2 && (await list(b, 'next')).join() === n0.join(), 'both devices start with the same Next up and Due today: ' + n0.join() + ' / ' + u0.join());
+    const tasksBefore = JSON.stringify((await dump()).Tasks);
+    // a drag and its Undo on device A: the list goes back to no order of its own on both devices
+    await move(a, 'next', n0[2], n0[0]);
+    await a.click('.toast [data-a="toast"]');
+    await settled(a);
+    ok((await list(a, 'next')).join() === n0.join() && (await sheetIds('next')) === null, 'an Undo back to no order goes to the sheet as none');
+    // device A: one drag, one write
+    const posts = []; a.on('request', (r) => { if (r.method() === 'POST' && isApi(new URL(r.url()))) posts.push(r.postData()); });
+    await move(a, 'next', n0[2], n0[0]);
+    const mine = [n0[2], n0[0], n0[1]];
+    ok((await list(a, 'next')).join() === mine.join() && (await unsent(a)).join() === 'next', 'the order applies at once on device A and waits to be sent');
+    await settled(a); await a.waitForTimeout(1500);
+    ok(posts.length === 1 && JSON.parse(posts[0]).order.lists.next.ids.join() === mine.join() && !JSON.parse(posts[0]).order.lists.due, 'one drag makes one request, which carries only that list: ' + posts.length);
+    ok(JSON.stringify((await dump()).Tasks) === tasksBefore, 'the order changes no task and no saved position in the sheet');
+    await refresh(b);
+    ok((await list(b, 'next')).join() === mine.join(), 'the order saved on device A appears on device B after a sync');
+    // two lists, two devices: A orders Due today and syncs; B, before its next sync, orders Next up; neither loses the other's
+    await move(a, 'due', u0[1], u0[0]); await settled(a);
+    const due = [u0[1], u0[0]], theirs = [mine[1], mine[0], mine[2]];
+    await move(b, 'next', mine[1], mine[0]); await settled(b);
+    ok((await sheetIds('due')).join() === due.join() && (await sheetIds('next')).join() === theirs.join(), 'the sheet keeps device A\'s Due today and device B\'s Next up');
+    ok((await list(b, 'due')).join() === due.join() && (await list(b, 'next')).join() === theirs.join(), 'device B takes A\'s Due today and keeps its own Next up');
+    await refresh(a);
+    ok((await list(a, 'due')).join() === due.join() && (await list(a, 'next')).join() === theirs.join(), 'device A takes B\'s Next up and keeps its Due today');
+    // Undo on one device reaches the other, per list
+    await move(a, 'next', theirs[2], theirs[0]); await settled(a);
+    await refresh(b);
+    ok((await list(b, 'next')).join() === [theirs[2], theirs[0], theirs[1]].join(), 'device B follows A\'s drag');
+    await a.click('.toast [data-a="toast"]'); await settled(a);
+    await refresh(b);
+    ok((await list(b, 'next')).join() === theirs.join() && (await list(b, 'due')).join() === due.join(), 'and A\'s Undo, leaving Due today alone');
+    // device B reorders, and its order is lost on the way: the older order in the reply does not undo it, and it stays unsent
+    await b.route(isApi, (r) => { const body = JSON.parse(r.request().postData()); delete body.order; r.continue({ postData: JSON.stringify(body) }); });
+    await move(b, 'next', theirs[1], theirs[0]);
+    const lost = [theirs[1], theirs[0], theirs[2]];
+    await b.waitForTimeout(2500); await b.waitForFunction(() => !S.busy, null, { timeout: 15000 });
+    ok((await list(b, 'next')).join() === lost.join() && (await unsent(b)).join() === 'next' && (await sheetIds('next')).join() === theirs.join(), 'a newer order the sheet has not seen survives an older one from the sheet and stays unsent');
+    await b.unroute(isApi);
+    await refresh(b); await settled(b);
+    ok((await sheetIds('next')).join() === lost.join(), 'once it reaches the sheet, the newer order is the sheet\'s');
+    await refresh(a);
+    ok((await list(a, 'next')).join() === lost.join(), 'and device A follows the most recent reorder');
+    // a list the script refuses (too long to keep) stays on its device but no longer waits, so a later order from elsewhere is taken
+    await b.evaluate(() => { S.order['fits|' + todayISO()] = Array.from({ length: 300 }, (x, i) => 'Task id ' + i + ' '.repeat(40)); orderChanged('fits'); });
+    await settled(b);
+    ok(await b.evaluate(() => S.order['fits|' + todayISO()].length === 300) && (await sheetIds('fits')) === undefined, 'a refused list keeps its order on the device and is no longer unsent');
+    await req(API, { key: key5, action: 'sync', order: { date: today, lists: { fits: { stamp: new Date().toISOString(), ids: ['To4'] } } } });
+    await refresh(b);
+    ok(await b.evaluate(() => (S.order['fits|' + todayISO()] || []).join() === 'To4'), 'a later order from another device then replaces it');
+    // a copy from the sheet whose ids are neither a list nor null is ignored, and the order on the device stays
+    await b.route(isApi, async (r) => {
+      const res = await r.fetch(), j = await res.json();
+      if (j.data && j.data.order) j.data.order.lists.fits = { stamp: new Date(Date.now() + 60000).toISOString(), ids: 'To1' };
+      await r.fulfill({ response: res, json: j });
+    });
+    await refresh(b);
+    ok(await b.evaluate(() => (S.order['fits|' + todayISO()] || []).join() === 'To4'), 'a list from the sheet without a list of ids does not remove the order on the device');
+    await b.unroute(isApi);
+    // an older script: it ignores the order and answers without one, so the order stays on the device as before
+    await b.route(isApi, async (r) => {
+      const body = JSON.parse(r.request().postData()); delete body.order;
+      const res = await r.fetch({ postData: JSON.stringify(body) }), j = await res.json(); delete j.data.order;
+      await r.fulfill({ response: res, json: j });
+    });
+    await move(b, 'next', lost[2], lost[0]);
+    const local = [lost[2], lost[0], lost[1]];
+    await refresh(b); await b.waitForTimeout(500);
+    ok((await list(b, 'next')).join() === local.join() && (await unsent(b)).join() === 'next' && await b.evaluate(() => !S.err && !S.warn.length), 'with an older script the order applies on the device, quietly, and waits');
+    await b.reload(); await b.waitForSelector('.tabs'); await b.waitForFunction(() => !S.busy && S.lastSync, null, { timeout: 15000 }); await b.waitForTimeout(500);
+    ok((await list(b, 'next')).join() === local.join() && (await sheetIds('next')).join() === lost.join(), 'it holds after a reload, as the device-only order did, and the older script keeps nothing of it');
+    await b.unroute(isApi);
+    await refresh(b); await settled(b);
+    ok((await sheetIds('next')).join() === local.join(), 'once the script is updated, the waiting order goes up at the next sync');
+    // the upgrade: an order set today under 1.12.1 has no stamp; it is stamped and goes up at the next sync
+    const old = [local[1], local[2], local[0]];
+    await a.evaluate((ids) => { parked = true; const d = JSON.parse(localStorage.getItem(STORE)); delete d.orderAt; d.order = {}; d.order['next|' + todayISO()] = ids; localStorage.setItem(STORE, JSON.stringify(d)); }, old);
+    await a.reload(); await a.waitForSelector('.tabs'); await settled(a);
+    ok((await sheetIds('next')).join() === old.join() && (await list(a, 'next')).join() === old.join(), 'an order set before 1.13.0 goes up at the first sync');
+    // a new day: an order from yesterday is dropped on the device and is not sent
+    const yday = await a.evaluate(() => iso(new Date(Date.now() - 86400000)));
+    await a.evaluate((y) => { const o = {}; Object.keys(S.order).forEach((k) => { o[k.split('|')[0] + '|' + y] = S.order[k].slice().reverse(); }); S.order = o; S.orderAt = { date: y, lists: { next: { stamp: '2099-01-01T00:00:00.000Z', dirty: true } } }; save(); parked = true; }, yday);
+    await a.reload(); await a.waitForSelector('.tabs'); await settled(a);
+    const fresh = await a.evaluate(() => ({ keys: Object.keys(S.order), at: S.orderAt }));
+    ok(fresh.at.date === today && fresh.keys.every((k) => k.endsWith('|' + today)), 'after the date changes the device holds no order from yesterday: ' + fresh.keys.join(' '));
+    ok((await sheetOrder()).lists.next.stamp < '2099' && (await list(a, 'next')).join() === old.join(), 'yesterday\'s order is not sent, and today\'s comes from the sheet');
+    await AC.close(); await BC.close();
   }
 
   ok(errors.filter((e) => !/Framed by another site/.test(e)).length === 0, 'no script errors on any device: ' + errors.join(' | '));

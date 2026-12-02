@@ -335,7 +335,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.12.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.13.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -375,7 +375,7 @@ function loadState() {
     tasks: d.tasks || [], routines: d.routines || [], rules: d.rules || [], words: d.words || [], events: d.events || [],
     settings: Object.assign({ stale: 14, prio: 2, history: 90 }, d.settings || {}),
     ctl: Object.assign({ place: '', laptop: true, dom: '', day: '' }, d.ctl || {}), day: Object.assign({ date: '', ticks: [], stamp: '', dirty: false }, d.day || {}),
-    dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), order: freshOrder(d.order), evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
+    dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), order: freshOrder(d.order), orderAt: { date: (d.orderAt && d.orderAt.date) || '', lists: Object.assign({}, d.orderAt && d.orderAt.lists) }, evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
     conn: { url: c.url || '', key: c.key || '' }, busy: false, err: '', warn: [],
     ui: { tab: 'today', group: GROUPS[prefs.group] ? prefs.group : 'tier', filter: prefs.filter || {}, open: {}, detail: '', picker: '', adding: false, draft: '', draftDom: '', draftWh: '', draftKind: '',
       q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
@@ -388,7 +388,7 @@ keyEvents();
 function save() {
   if (parked) return;
   try {
-    localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden, order: S.order,
+    localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden, order: S.order, orderAt: S.orderAt,
       newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin } }));
   } catch (e) { S.err = 'This device could not save. Free some storage.'; }
 }
@@ -614,8 +614,29 @@ function eventsNow(D) {
   const endM = (e) => (e.end && minsOf(e.end) > minsOf(e.time) ? minsOf(e.end) : minsOf(e.time) + 60);
   return { under: timed.filter((e) => minsOf(e.time) <= nowM && nowM < endM(e)), next: timed.filter((e) => minsOf(e.time) > nowM)[0] || null };
 }
-// The owner's own order for today, kept on this device and cleared with the date. Ids it does not know keep their place after the ones it does.
+// The owner's own order for today, cleared with the date. Ids it does not know keep their place after the ones it does.
 const orderKey = (ro) => ro + '|' + todayISO(), HOMEMARK = '|fits|';
+// The order travels to the owner's other devices list by list: for each list, the stamp of its last reorder and whether the sheet has seen it yet.
+// An order set before 1.13.0 has no stamp; it gets one here and goes up at the next sync.
+const ORDNAME = /^[a-z]{1,12}$/;
+function orderNow() {
+  const t = todayISO(), sfx = '|' + t;
+  if (S.orderAt.date !== t) S.orderAt = { date: t, lists: {} };
+  Object.keys(S.order).forEach((k) => { const ro = k.slice(0, -sfx.length); if (k.slice(-sfx.length) === sfx && ORDNAME.test(ro) && !S.orderAt.lists[ro]) S.orderAt.lists[ro] = { stamp: new Date().toISOString(), dirty: true }; });
+  return S.orderAt;
+}
+function orderChanged(ro) {
+  const o = orderNow(), m = o.lists[ro] || { stamp: '', dirty: false };
+  let st = new Date().toISOString();
+  if (m.stamp && st <= m.stamp) st = new Date(Date.parse(m.stamp) + 1).toISOString();
+  o.lists[ro] = { stamp: st, dirty: true }; save(); queueSync();
+}
+// This device's date, so the sheet answers with that date's order, and the lists the sheet has not seen: their ids, or null for a list put back to no order of its own.
+function orderUnsent() {
+  const o = orderNow(), out = {};
+  Object.keys(o.lists).forEach((ro) => { if (o.lists[ro].dirty) { const l = S.order[ro + '|' + o.date]; out[ro] = { stamp: o.lists[ro].stamp, ids: l ? l.slice() : null }; } });
+  return { date: o.date, lists: out };
+}
 function applyOrder(ro, items, idOf) {
   const list = S.order[orderKey(ro)]; if (!list || !list.length) return items;
   const at = {}; list.forEach((id, i) => { at[id] = i; });
@@ -1515,7 +1536,7 @@ const ACT = {
     const x = S.ui.toast, t = x && taskById(x.id); S.ui.toast = null;
     if (x && x.act === 'undo-bulk') { (x.prev || []).forEach((p) => { const cur = taskById(p.id); if (cur) { touch(cur, p); if (S.ui.selecting) S.ui.sel[p.id] = true; } }); return; }
     if (x && x.act === 'undo-clear') { delete S.hidden[x.id]; save(); return; }
-    if (x && x.act === 'undo-order') { if (RO.prev && RO.prev.key === x.id) { if (RO.prev.list) S.order[x.id] = RO.prev.list; else delete S.order[x.id]; save(); } return; }
+    if (x && x.act === 'undo-order') { if (RO.prev && RO.prev.key === x.id) { if (RO.prev.list) S.order[x.id] = RO.prev.list; else delete S.order[x.id]; orderChanged(x.id.split('|')[0]); } return; }
     if (x && x.act === 'undo-off') { delete S.hidden[offKey(x.id)]; save(); return; }
     if (!t) return;
     if (x.act === 'undo-done') setStatus(t, 'open');
@@ -1767,7 +1788,7 @@ function reopenSwipe() {
   [].forEach.call(row.querySelectorAll('.swp button'), (b) => { b.tabIndex = 0; });
 }
 // ---- Reorder by long press. Hold a row in Due today, Core, Next up, Also fits or anywhere on Home (about half a second, without moving), then drag it up or down.
-// The order is the owner's own for today: kept on this device, cleared with the date, and never written to the sheet or to the saved order.
+// The order is the owner's own for today: kept on this device and sent to the sheet at the next sync for the other devices, cleared with the date, and never a change to a task or to the saved order.
 // A group or a task with waiting steps moves as one block with the rows under it. Finger, pen and mouse work alike; a move of more than a few pixels before the hold ends is a swipe or a scroll.
 const RO = { p: null, d: null, t: 0, until: 0, prev: null };
 const ROHOLD = 450, ROSLOP = 8;
@@ -1842,7 +1863,7 @@ function roEnd(save_) {
     // On Home the Also fits label is kept in the order as a marker, where it now stands (at the end when it is not shown).
     if (d.ro === 'home') { const lab = d.blocks.labs.filter((l) => l.mark)[0]; let k = lab ? lab.k : ids.length; if (lab && d.i0 < k && d.n >= k) k--; else if (lab && d.i0 >= k && d.n < k) k++; ids.splice(k, 0, HOMEMARK); }
     RO.prev = { key: key, list: S.order[key] };
-    S.order[key] = ids; save(); toast('Moved: ' + short(title), 'undo-order', key);
+    S.order[key] = ids; orderChanged(d.ro); toast('Moved: ' + short(title), 'undo-order', key);
   }
   const done = () => {
     d.blocks.forEach((o) => o.els.forEach((el) => { el.style.transition = ''; el.style.transform = ''; el.classList.remove('lift'); }));
@@ -1899,16 +1920,17 @@ async function sync() {
   const rd = Object.assign({}, S.rDirty), nr = S.newRules.slice(), evSent = {};
   Object.keys(S.evEdits).forEach((id) => { evSent[id] = JSON.stringify(S.evEdits[id]); });
   const dn = dayNow(), dSent = dn.dirty ? { date: dn.date, ticks: dn.ticks.slice(), stamp: dn.stamp } : null;
+  const oSent = orderUnsent();
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
   try {
     const res = await fetch(S.conn.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl.signal,
       body: JSON.stringify({ key: S.conn.key, action: 'sync', v: VERSION, tasks: sent, routines: Object.keys(rd).map((id) => ({ id: id, next: rd[id] })), rules: nr,
-        events: Object.keys(evSent).map((k) => JSON.parse(evSent[k])), day: dSent || undefined }) });
+        events: Object.keys(evSent).map((k) => JSON.parse(evSent[k])), day: dSent || undefined, order: oSent }) });
     let j;
     try { j = await res.json(); } catch (e) { throw new Error('The sheet answered with something unexpected. Check the connection code.'); }
     if (!j.ok) throw new Error(j.auth ? 'The key was refused. Paste the connection code again.' : (j.error || 'The sheet refused the request.'));
     if (stale()) return;
-    applySync(j.data, stamp, rd, nr, evSent, dSent);
+    applySync(j.data, stamp, rd, nr, evSent, dSent, oSent);
     S.err = '';
   } catch (e) {
     if (!stale()) S.err = e.name === 'AbortError' ? 'The sheet took too long to answer.' : !navigator.onLine ? 'This device is offline.' : e.name === 'TypeError' ? 'The web app did not answer. Check that the code starts with the Web app URL from Deploy > Manage deployments and that its access is Anyone.' : (e.message || 'Could not reach the sheet.');
@@ -1918,7 +1940,7 @@ async function sync() {
   }
 }
 const ORDER = ['pos', 'why', 'pair', 'soft', 'lead', 'assessed'];
-function applySync(d, stamp, rd, nr, evSent, dSent) {
+function applySync(d, stamp, rd, nr, evSent, dSent, oSent) {
   const local = {};
   S.tasks.forEach((t) => { local[t.id] = t; });
   const seen = {}, out = [];
@@ -1952,6 +1974,18 @@ function applySync(d, stamp, rd, nr, evSent, dSent) {
   const dn = dayNow();
   if (dSent && dn.stamp === dSent.stamp) dn.dirty = false;
   if (!dn.dirty && d.day && d.day.date === todayISO()) S.day = { date: d.day.date, ticks: (d.day.ticks || []).slice(), stamp: d.day.stamp || '', dirty: false };
+  // The day's order, list by list. A list the script has seen for this date (`seen` echoes its stamp: taken, beaten by a later one, or refused) is no longer unsent;
+  // otherwise it stays and goes up next time. A list not unsent takes the sheet's copy for this device's date when that is later than its own, and null there
+  // means no order of its own; a copy whose ids are neither a list nor null is ignored.
+  // A script from before 1.13.0 answers with no order, so the order stays on this device and rides along with each sync until the script is updated.
+  const on = orderNow(), oSeen = (d.order && d.order.seen) || {};
+  if (d.order && d.order.date === oSent.date) Object.keys(oSent.lists).forEach((ro) => { const m = on.lists[ro]; if (m && m.stamp === oSent.lists[ro].stamp && oSeen[ro] === m.stamp) m.dirty = false; });
+  if (d.order && d.order.date === on.date) Object.keys(d.order.lists || {}).forEach((ro) => {
+    const x = d.order.lists[ro], m = on.lists[ro] || { stamp: '', dirty: false }, key = ro + '|' + on.date;
+    if (!ORDNAME.test(ro) || !x || (x.ids !== null && !Array.isArray(x.ids)) || m.dirty || !(String(x.stamp || '') > m.stamp)) return;
+    if (Array.isArray(x.ids)) S.order[key] = x.ids.map(String); else delete S.order[key];
+    on.lists[ro] = { stamp: String(x.stamp), dirty: false };
+  });
   S.backend = d.version || '';
   S.warn = (d.warn || []).slice();
   if (parseInt(S.backend, 10) !== BACKEND_MAJOR) S.warn.push('The sheet runs script ' + S.backend + ', and this app needs ' + BACKEND_MAJOR + '.x. Paste the current Code.gs into the sheet and publish a new version.');

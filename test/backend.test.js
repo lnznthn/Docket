@@ -550,5 +550,83 @@ const today = localDay(new Date());
   eq([t.find(r => r[0] === 'Ta2')[2], t.find(r => r[0] === 'Ta3')[2]], ['Done', 'Open'], 'closing one task of a block leaves the others open');
 }
 
+// 22 the owner's own order for the day travels between devices, list by list; the later stamp wins per list; it lasts one day
+{
+  const sb = load();
+  const yesterday = localDay(new Date(Date.now() - 86400000)), tomorrow = localDay(new Date(Date.now() + 86400000)), later = localDay(new Date(Date.now() + 3 * 86400000));
+  const base = Date.now() - 600 * 60000, at = (min) => new Date(base + min * 60000).toISOString();
+  const send = (lists, date) => sync(sb, { order: { date: date || today, lists: lists } }).order;
+  const ids = (o, k) => o.lists[k] && o.lists[k].ids;
+  let o = sync(sb).order;
+  eq(o, { date: today, lists: {}, seen: {} }, 'with no order saved the reply carries an empty one for today');
+  sync(sb, { tasks: [task('Ta1', 'Task A'), task('Ta2', 'Task B'), task('Ta3', 'Task C')] });
+  const before = JSON.stringify(tab(sb, 'Tasks').rowsOf()), dayRows = JSON.stringify(tab(sb, 'Day').rowsOf());
+  o = send({ core: { stamp: at(1), ids: ['c1', 'c0'] } });
+  eq([ids(o, 'core'), o.seen], [['c1', 'c0'], { core: at(1) }], 'device A sends its core order; the reply holds it and says it was seen');
+  eq(ids(sync(sb).order, 'core'), ['c1', 'c0'], 'device B receives it at its next sync');
+  o = send({ next: { stamp: at(2), ids: ['Ta2', 'Ta1'] } });
+  eq([ids(o, 'core'), ids(o, 'next')], [['c1', 'c0'], ['Ta2', 'Ta1']], 'a device that sends only its next order keeps the other device\'s core order');
+  ok(JSON.stringify(tab(sb, 'Tasks').rowsOf()) === before && JSON.stringify(tab(sb, 'Day').rowsOf()) === dayRows, 'the order changes no task, no saved position and no Day row');
+  ok(!tab(sb, 'Order').rowsOf().length && sb.sheets.length === 14, 'it adds no row to the Order tab and no tab');
+  o = send({ next: { stamp: at(1), ids: ['Ta1', 'Ta2'] }, core: { stamp: at(3), ids: ['c0', 'c1'] } });
+  eq([ids(o, 'next'), ids(o, 'core'), o.seen], [['Ta2', 'Ta1'], ['c0', 'c1'], { next: at(1), core: at(3) }], 'per list, an older order is ignored and a later one wins; both are reported seen');
+  o = send({ next: { stamp: at(4), ids: null } });
+  eq(o.lists.next, { stamp: at(4), ids: null }, 'an Undo back to no order of its own is kept as null and beats the older order');
+  eq(ids(o, 'core'), ['c0', 'c1'], 'and leaves the other lists alone');
+  o = send({ next: { stamp: at(3), ids: ['Ta3'] } });
+  eq(o.lists.next.ids, null, 'an older order does not undo the Undo');
+  o = send({ 'Bad key': { stamp: at(5), ids: ['Ta1'] }, fits: { stamp: at(5), ids: 'Ta1' }, due: { stamp: at(5), ids: [3, 'Ta2'] } });
+  eq([o.lists.fits, ids(o, 'due'), Object.keys(o.seen)], [undefined, ['3', 'Ta2'], ['fits', 'due']], 'odd list names and ids that are not a list are dropped');
+  o = send({ due: { stamp: 'zzzz', ids: ['Ta1'] }, any: { stamp: '2026-11-30 10:00', ids: ['a0'] }, fits: { ids: ['Ta1'] } });
+  eq([ids(o, 'due'), o.lists.any, o.lists.fits, o.seen], [['3', 'Ta2'], undefined, undefined, { due: 'zzzz', any: '2026-11-30 10:00', fits: '' }], 'a stamp that is not an ISO time in UTC is refused, and reported seen');
+  const far = new Date(Date.now() + 2 * 86400000).toISOString(), near = new Date(Date.now() + 3600000).toISOString();
+  o = send({ due: { stamp: far, ids: ['Ta1'] } });
+  eq(ids(o, 'due'), ['3', 'Ta2'], 'a stamp more than a day ahead of the script is refused');
+  o = send({ due: { stamp: near, ids: ['Ta1'] } });
+  eq(ids(o, 'due'), ['Ta1'], 'a stamp a little ahead, from a fast clock, is taken');
+  o = send({ home: { stamp: at(6), ids: Array.from({ length: 300 }, (x, i) => 'Task id ' + i + ' '.repeat(40)) } });
+  eq([o.lists.home, o.seen], [undefined, { home: at(6) }], 'a list too long to keep is refused, and still reported seen');
+  eq(ids(o, 'core'), ['c0', 'c1'], 'and the lists already kept stay');
+  // dates: each request works on its own date; one date never hides or removes another's
+  const todayBefore = JSON.stringify(sync(sb).order.lists);
+  o = send({ next: { stamp: at(7), ids: ['Ta1'] } }, later);
+  eq([o.date, o.lists, o.seen], [later, {}, {}], 'a date more than a day from the script\'s is not processed and nothing is reported seen');
+  o = send({ core: { stamp: at(8), ids: ['c1', 'c0'] } });
+  eq(ids(o, 'core'), ['c1', 'c0'], 'device A, dated today, reorders the core');
+  o = send({ next: { stamp: at(9), ids: ['Ta3'] } }, tomorrow);
+  eq([o.date, ids(o, 'next'), o.seen], [tomorrow, ['Ta3'], { next: at(9) }], 'device B, whose date is already tomorrow, keeps an order of its own for tomorrow');
+  o = send({ core: { stamp: at(10), ids: ['c0', 'c1'] } });
+  eq([o.date, ids(o, 'core'), ids(o, 'next'), o.seen], [today, ['c0', 'c1'], null, { core: at(10) }], 'a later drag dated today is still taken, and today\'s other lists are intact');
+  eq(ids(send({}, tomorrow), 'next'), ['Ta3'], 'and tomorrow\'s order is intact too');
+  o = send({ fits: { stamp: at(11), ids: ['Ta2'] } }, yesterday);
+  eq([o.date, ids(o, 'fits'), ids(sync(sb).order, 'core')], [yesterday, ['Ta2'], ['c0', 'c1']], 'a device still on yesterday keeps its own order, and today\'s is untouched');
+  eq(Object.keys(sync(sb).order.lists).sort(), ['core', 'due', 'next'], 'a sync that names no date answers with today\'s order');
+  ok(todayBefore !== JSON.stringify(sync(sb).order.lists), 'today\'s order moved only through today\'s requests');
+  // the stored value keeps yesterday, today and tomorrow only, and reads the shape of one date alone
+  const old = localDay(new Date(Date.now() - 2 * 86400000));
+  const stored = () => JSON.parse(sb.props.DAY_ORDER);
+  sb.props.DAY_ORDER = JSON.stringify({ dates: Object.assign(stored().dates, { [old]: { lists: { next: { stamp: at(1), ids: ['Ta1'] } } } }) });
+  send({ any: { stamp: at(12), ids: ['a0'] } });
+  eq(Object.keys(stored().dates).sort(), [yesterday, today, tomorrow].sort(), 'a date older than yesterday is dropped when the order is written');
+  sb.props.DAY_ORDER = JSON.stringify({ date: yesterday, lists: { next: { stamp: at(1), ids: ['Ta2'] }, bad: ['x'] } });
+  eq([sync(sb).order.lists, ids(send({}, yesterday), 'next')], [{}, ['Ta2']], 'a value stored for one date alone reads as that date\'s order, not today\'s');
+  o = send({ next: { stamp: at(0), ids: ['Ta1', 'Ta2'] } });
+  eq(ids(o, 'next'), ['Ta1', 'Ta2'], 'the first order of a new day is kept whatever its stamp');
+  // when the stored value would grow too long, the oldest other date makes room before a list is refused
+  const big = (n) => Array.from({ length: n }, (x, i) => 'Task id ' + i + ' '.repeat(20));
+  send({ home: { stamp: at(13), ids: big(150) } }, yesterday);
+  ok(stored().dates[yesterday].lists.home.ids.length === 150, 'yesterday holds a long order');
+  o = send({ home: { stamp: at(14), ids: big(150) } });
+  ok(o.lists.home && o.lists.home.ids.length === 150 && !stored().dates[yesterday] && unescape(encodeURIComponent(sb.props.DAY_ORDER)).length <= 8500, 'a long order for today makes room by dropping yesterday, and the value stays within the limit');
+  sb.props.DAY_ORDER = '{not json';
+  eq(sync(sb).order.lists, {}, 'a damaged stored order is read as none');
+  eq(sync(sb, { order: 'x' }).order, { date: today, lists: {}, seen: {} }, 'an order that is not an object is ignored');
+  // a fault in the order step costs nothing else
+  vm.runInContext('var orderStepKept_ = orderStep_; orderStep_ = function () { throw new Error("Fault A"); };', sb);
+  const r = post(sb, { key: sb.props.KEY, action: 'sync', tasks: [task('Ta4', 'Task D')], order: { date: today, lists: { next: { stamp: at(10), ids: ['Ta4'] } } } });
+  ok(r.ok && r.data.order === undefined && r.data.tasks.some(t => t.id === 'Ta4') && tab(sb, 'Tasks').rowsOf().some(row => row[0] === 'Ta4'), 'an error in the order step leaves the rest of the sync intact, and the reply carries no order');
+  vm.runInContext('orderStep_ = orderStepKept_;', sb);
+}
+
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
 process.exit(fails ? 1 : 0);
