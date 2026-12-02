@@ -80,7 +80,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   await add(p, 'Task A'); await p.keyboard.press('Enter');
   await add(p, 'task B alpha'); await p.keyboard.press('Enter');
   await add(p, 'Task C'); await p.keyboard.press('Enter');
-  await tab(p, 'view');
+  await tab(p, 'all');
   ok(await row(p, 'Task A').locator('.m1').textContent() === 'Phone ?', 'a guessed task shows its Where with a question mark');
   ok((await row(p, 'Task B alpha').locator('.m1').textContent()) === 'Home ?' && (await row(p, 'Task B alpha').locator('.m2').textContent()).includes('Admin'), 'a chore is guessed as Admin at Home');
   await row(p, 'Task A').locator('[data-a="open"]').click();
@@ -111,7 +111,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   ok(d.Rules.some((r) => r[0] === 'task a' && r[1] === 'Where' && r[2] === 'Out'), 'the correction is saved as a rule');
 
   // ---- chains
-  await tab(p, 'view');
+  await tab(p, 'all');
   await row(p, 'Task B alpha').locator('[data-a="open"]').click();
   await p.click('.trait[data-v="after"]');
   await p.fill('#aq', 'task a');
@@ -132,7 +132,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   // ---- a second device, and changes travelling both ways
   const B = await device(390, 844), q = B.page;
   await connect(q);
-  await tab(q, 'view');
+  await tab(q, 'all');
   ok(await row(q, 'Task C').count() === 1 && await row(q, 'Task A').count() === 1, 'a second device receives the tasks');
   await row(q, 'Task C').locator('[data-a="flip"]').click();
   await synced(q);
@@ -192,7 +192,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   await p.click('.sug [data-a="racc"]');
   ok(await p.locator('.sug').count() === 0 && (await p.locator('.sec', { hasText: 'Due today' }).locator('.row', { hasText: 'Weekly routine A' }).count()) === 1, 'accepting it makes the task for today');
   await p.locator('.row', { hasText: 'guessed traits' }).locator('[data-a="link"]').click();
-  ok((await p.locator('.hdr .sub').textContent()).includes('Guessed'), 'the review link opens View filtered to guessed tasks');
+  ok((await p.locator('.hdr h1').textContent()) === 'All' && (await p.locator('.hdr .sub').textContent()).includes('Guessed'), 'the review link opens All filtered to guessed tasks');
   await shot(p, 'p_guessed');
   ok((await row(p, 'Task D bravo').locator('.m1').textContent()) === 'Out ?' && (await row(p, 'Task D bravo').locator('.m2').textContent()).includes('Admin'), 'a task that arrived without traits gets them guessed on the device');
   const before = await p.locator('.okb').count();
@@ -207,16 +207,16 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   ok(d.Tasks.find((r) => r[1] === 'Task F charlie')[5] === 'Home' && d.Tasks.every((r) => !/^Inbox/.test(r[19])), 'the guessed traits are written back to the sheet');
   ok(d.Tasks.filter((r) => r[2] === 'Open').every((r) => r[18] === '') && d.Inbox.every((r) => r[14] === 'Done'), 'no guesses are left in the sheet and the Inbox rows are marked Done');
 
-  // ---- filters and Where grouping
-  await tab(p, 'view');
+  // ---- filters and Where grouping (on All, which now holds View's grouping and filters; its Done and Dropped sections follow the open ones)
+  await tab(p, 'all');
   await p.click('.fbtn'); await p.click('.chip >> text=Heading out');
-  ok((await texts(p, '.sec .sh h2')).join('|') === 'Out · physical|Phone · online' && await p.locator('.fpanel').count() === 1, 'Heading out shows Out first, then Phone, and the panel stays open');
+  ok((await texts(p, '.sec .sh h2')).slice(0, 2).join('|') === 'Out · physical|Phone · online' && await p.locator('.fpanel').count() === 1, 'Heading out shows Out first, then Phone, and the panel stays open');
   ok((await row(p, 'Task A').locator('.m1').textContent()) === 'Place A', 'an errand shows its place in the right-hand slot');
   ok(await p.locator('.row', { hasText: 'Shop not set · 1 to buy' }).count() === 1, 'the Out group rolls up the Buy items of each shop');
   await shot(p, 'p_heading_out');
   await p.emulateMedia({ colorScheme: 'dark' }); await shot(p, 'p_dark_filters'); await p.emulateMedia({ colorScheme: 'light' });
   await p.click('.chip[data-v="all"]'); await p.click('.chip[data-k="wh"][data-v="Home"]'); await p.click('.chip[data-k="mode"][data-v="Online"]');
-  ok((await p.locator('.empty span').textContent()) === 'No open task matches these filters.', 'a filter that matches nothing says so');
+  ok((await p.locator('.empty span').first().textContent()) === 'No open task matches these filters.', 'a filter that matches nothing says so');
   await p.click('[data-a="clearf"]');
   ok(await p.locator('.empty').count() === 0 && await p.locator('.fpanel').count() === 1, 'Clear filters restores the list and leaves the panel open');
   await p.click('.fbtn');
@@ -235,7 +235,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   await p.click('.toast [data-a="toast"]');
   ok(await p.locator('.sec', { hasText: 'Archived' }).count() === 0 && await p.locator('.row.picked').count() === 2, 'Undo puts every task back and keeps the selection');
   await p.click('.bulk [data-k="done"]');
-  ok(await row(p, 'Task F charlie').count() === 0 && (await p.locator('.toast span').textContent()) === 'Done · 2 tasks', 'Done finishes all of them');
+  ok(await p.locator('.row:not(.off)', { hasText: 'Task F charlie' }).count() === 0 && (await p.locator('.toast span').textContent()) === 'Done · 2 tasks', 'Done finishes all of them');
   await p.click('.toast [data-a="toast"]');
   ok(await row(p, 'Task F charlie').count() === 1 && await row(p, 'Task G').count() === 1, 'and Undo reopens them');
   await p.locator('.selall').first().click();
@@ -269,16 +269,20 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   await vis(w, '.side .stat').click(); await w.fill('#code', API + '#' + key); await w.click('[data-a="connect"]');
   await w.waitForFunction(() => document.querySelectorAll('.row').length > 3);
   await w.click('.sheet [data-a="setclose"]');
-  ok((await texts(w, '.coltitle')).join('|') === 'Today\'s plan|View' && await w.locator('.tabs').isHidden(), 'the desktop shows Today\'s plan and View side by side with a side bar');
+  ok((await texts(w, '.coltitle')).join('|') === 'Today\'s plan|Home' && await w.locator('.tabs').isHidden(), 'the desktop shows Today\'s plan and Home side by side with a side bar');
   const mh = await w.locator('.tctl select').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   ok(mh.length === 4 && mh.every((x) => x >= 24 && x <= 36) && await w.locator('.hdr [data-a="refresh"]').isVisible(), 'with a mouse on a wide screen the menus take the compact size and Refresh sits beside Select');
   const left = await texts(w, '.cols .col:first-child .row:not(.wait) .ttl'), right = await texts(w, '.cols .col.wide .row:not(.wait) .ttl');
-  ok(left.filter((t) => right.indexOf(t) >= 0).length === 0 && (await w.locator('.col.wide .note').textContent()).includes('left out here'), 'nothing is listed on both sides, and View says what it leaves out');
+  ok(right.length > 0 && right.every((t) => left.indexOf(t) >= 0) && await w.locator('.cols .col.wide .tctl, .cols .col.wide .fbtn').count() === 0, 'the Home column lists only what Today\'s plan holds, in one list, and repeats none of its menus');
+  // the filters now live on All, a full page on the desktop too
+  await w.click('.side [data-a="tab"][data-v="all"]');
   await w.click('.fbtn'); await w.click('.chip[data-k="dom"][data-v="Work"]'); await w.click('.chip[data-k="tier"][data-v="Prio"]');
-  ok(await w.locator('.fpanel').count() === 1 && await w.locator('.fpanel .chip.on').count() === 2, 'on the desktop, choosing filters keeps the panel open and marks each choice');
+  ok(await w.locator('.fpanel').count() === 1 && await w.locator('.fpanel .chip.on').count() === 2, 'on the desktop, choosing filters on All keeps the panel open and marks each choice');
   await w.emulateMedia({ colorScheme: 'dark' }); await shot(w, 'd_dark_filters'); await w.emulateMedia({ colorScheme: 'light' });
   await w.click('.chip[data-v="all"]'); await w.click('.fbtn');
-  await w.locator('.cols .row', { hasText: 'Task H' }).locator('[data-a="open"]').click();
+  await w.click('.side [data-a="tab"][data-v="today"]');
+  // a task in the plan is listed on both sides now; the first is in Today's plan
+  await w.locator('.cols .row', { hasText: 'Task H' }).first().locator('[data-a="open"]').click();
   ok(await w.locator('.row.cur + .inl').isVisible() && (await w.locator('.row.cur #dTitle').inputValue()) === 'Task H' && await w.locator('.cols > .col').count() === 2, 'on the desktop, details open under the clicked row and add no column');
   await shot(w, 'd_home_detail');
   ok(await w.locator('.inl [data-a="dflip"]').count() === 0 && await w.locator('.inl .xbtn').count() === 0 && await w.locator('.inl #dTitle').count() === 0, 'the expanded part repeats neither the ring nor the title, which is edited in the row');
@@ -292,7 +296,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   ok(await w.locator('.inl').count() === 1, 'clicking into the title keeps the row open');
   await w.locator('.row.cur .m1').click();
   ok(await w.locator('.inl').count() === 0, 'clicking the open row again closes its details');
-  await w.locator('.cols .row', { hasText: 'Task H' }).locator('[data-a="open"]').click();
+  await w.locator('.cols .row', { hasText: 'Task H' }).first().locator('[data-a="open"]').click();
   await w.fill('#dTitle', 'Task H, changed');
   await w.locator('#dTitle').blur();
   await w.waitForFunction(() => { const e = document.querySelector('.row.cur #dTitle'); return e && e.value === 'Task H, changed' && document.activeElement !== e; });
@@ -629,7 +633,7 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
       const el = document.querySelector(sel), a = lum(getComputedStyle(el.querySelector('svg')).stroke), b = lum(getComputedStyle(el).backgroundColor); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }, sel)); } return out; };
     await tab(t, 'all'); await row(t, 'Task M').locator('[data-a="flip"]').click();
     const ring = await tick('.ring.done');
-    await t.emulateMedia({ colorScheme: 'light' }); await tab(t, 'view'); await t.click('[data-a="selmode"]'); await row(t, 'Task N').locator('.lead').click();
+    await t.emulateMedia({ colorScheme: 'light' }); await tab(t, 'all'); await t.click('[data-a="selmode"]'); await row(t, 'Task N').locator('.lead').click();
     const box = await tick('.box.on');
     ok(ring.concat(box).every((c) => c >= 3), 'the tick on a done ring and on a Select box has at least 3:1 contrast in both themes: ' + ring.concat(box).map((c) => c.toFixed(2)).join(', '));
     await t.click('[data-a="selmode"]'); await t.click('.fbtn'); await t.click('.chip[data-k="dom"][data-v="Personal"]');
@@ -842,6 +846,152 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
       await cw.close();
     }
     await ctx.close();
+  }
+
+  // ---- Home: everything for today in one list, in the owner's own order (placeholder data)
+  {
+    const key4 = await req(API + '/_reset');
+    // The default order puts timed items around now, so the times are picked at the ends of the day; a run within a few minutes of midnight skips the checks that depend on the clock.
+    const hmNow = (() => { const x = new Date(); return pad(x.getHours()) + ':' + pad(x.getMinutes()); })(), clockOk = hmNow > '00:02' && hmNow < '23:57';
+    if (!clockOk) console.log('note: run near midnight, the Home checks that depend on the clock are skipped');
+    const byClock = (cond) => !clockOk || cond;
+    const stamp = new Date().toISOString(), sd = (i) => new Date(Date.now() - (100 - i) * 60000).toISOString();
+    const mk = (n, dom, extra) => Object.assign({ id: 'Th' + n, t: 'Task H' + n, status: 'open', tier: 'Active', dom: dom, wh: 'Phone', created: sd(n), updated: stamp }, extra || {});
+    // H1 due today, H2 timed early, H3 to H5 the top section, H6 left for Also fits, H7 and H8 done
+    await req(API, { key: key4, action: 'sync', tasks: [mk(1, 'Work', { date: today }), mk(2, 'Personal', { date: today, time: '00:01' }), mk(3, 'Personal'), mk(4, 'Work'), mk(5, 'Admin'), mk(6, 'Personal'),
+      mk(7, 'Work', { status: 'done', doneAt: stamp }), mk(8, 'Personal', { status: 'done', doneAt: stamp })] });
+    const sod = new Date(); sod.setHours(0, 0, 0, 0);
+    const atHM = (hh, mm, ss) => { const x = new Date(); x.setHours(hh, mm, ss || 0, 0); return x.toISOString(); };
+    await req(API + '/_cal', { add: { title: 'Event H0', start: sod.toISOString(), allDay: true } });
+    await req(API + '/_cal', { add: { title: 'Event H1', start: atHM(23, 58), end: atHM(23, 59) } });
+    await req(API + '/_rows', { tab: 'Settings', rows: [['Core', 'Item H1, Item H2'], ['Any time today', 'Item H3']] });
+    const { ctx: HC, page: h } = await device(390, 1100);
+    await tab(h, 'home');
+    ok((await h.locator('.empty').textContent()).includes('Nothing planned for today yet.'), 'an empty Home says nothing is planned yet');
+    await tab(h, 'today');
+    await vis(h, '.stat').first().click(); await h.fill('#code', API + '#' + key4); await h.click('[data-a="connect"]'); await synced(h); await h.click('.sheet [data-a="setclose"]');
+    // the rows of a list in order, with a label row shown in brackets
+    const seq = (page, scope) => page.evaluate((sc) => [...document.querySelectorAll(sc + ' .row')].map((r) => (r.classList.contains('rowlab') ? '[' + r.textContent.trim() + ']' : ((r.querySelector('.ttl') || {}).textContent || '').trim())), scope);
+    const secOf = (title) => h.locator('.sec').filter({ has: h.locator('h2', { hasText: new RegExp('^' + title + '$') }) });
+    const names = (title) => secOf(title).locator('.row .ttl').allTextContents();
+    const rowH = (t) => h.locator('#main .row').filter({ has: h.locator('.ttl', { hasText: new RegExp('^' + t + '$') }) }).first();
+    const DEF = ['Task H1', 'Event H0', 'Task H2', 'Item H1', 'Item H2', 'Item H3', 'Task H3', 'Task H4', 'Task H5', 'Event H1', '[Also fits]', 'Task H6'];
+    const todaySub = await h.locator('.hdr .sub').textContent();
+
+    // the tab bar: View's slot is Home's now
+    const bar = await h.evaluate(() => [...document.querySelector('.tabs').children].map((c) => (c.dataset && c.dataset.v) || (c.querySelector('.plus') ? '+' : '?')).join(','));
+    ok(bar === 'today,home,+,buy,all' && await h.locator('[data-v="view"]').count() === 0, 'the tab bar reads Today, Home, the add button, Buy, All, and View is gone: ' + bar);
+    await tab(h, 'home');
+    await shot(h, 'p_home');
+    ok((await h.locator('.hdr h1').textContent()) === 'Home' && (await h.locator('.hdr .sub').textContent()) === todaySub && await h.locator('.hdr [data-a="refresh"]').count() === 1, 'Home has its own header with today\'s date and Refresh');
+    const menus = await h.locator('#main .tctl select').evaluateAll((els) => els.map((el) => el.dataset.c).join(','));
+    ok(menus === 'tplace,tlaptop,tdom' && await h.locator('[data-c="trange"]').count() === 0 && await h.locator('.sug').count() === 0, 'Home\'s menus are place, laptop and domain, with no Days shown menu and no routine suggestions: ' + menus);
+    ok((await texts(h, '.sec .sh h2')).join('|') === 'In order' && (await h.locator('.sec .sh span').first().textContent()).trim() === '11', 'Home is one section, In order, counting its 11 items');
+    let s = await seq(h, '#main');
+    ok(DEF.every((t) => s.indexOf(t) >= 0) && s.length === DEF.length, 'Home holds the due task, the all-day and timed events, the timed task, the core and any-time ticks, Next up and Also fits: ' + s.join(', '));
+    ok(byClock(s.join() === DEF.join()), 'by default Home runs by time: due, all-day, timed before now, the core, Next up, timed after now, then Also fits: ' + s.join(', '));
+    ok(s[s.length - 2] === '[Also fits]' && await h.locator('#main .rowlab').count() === 1 && await h.locator('#main .rowlab[data-rid], #main .rowlab[data-ro]').count() === 0, 'a label row that cannot be dragged marks the trailing Also fits run');
+    const ros = await h.evaluate(() => [...document.querySelectorAll('#main .row:not(.rowlab)')].map((r) => r.dataset.ro + ':' + (r.dataset.rid || '')));
+    ok(ros.length === 11 && ros.every((x) => /^home:./.test(x)), 'every item on Home is draggable as part of the one list: ' + ros.join(' '));
+    ok((await rowH('Task H1').getAttribute('data-rid')) === 'Th1' && (await rowH('Item H1').getAttribute('data-rid')) === 'c0' && (await rowH('Item H3').getAttribute('data-rid')) === 'a0', 'tasks are known by their id and the ticks by the same ids as on Today');
+    // Home always shows today, whatever range Today is set to
+    await tab(h, 'today'); await h.selectOption('[data-c="trange"]', 'week'); await tab(h, 'home');
+    ok((await seq(h, '#main')).join() === s.join() && (await h.locator('.hdr h1').textContent()) === 'Home', 'with Today set to the week, Home still lists today');
+    await tab(h, 'today'); await h.selectOption('[data-c="trange"]', 'today'); await tab(h, 'home');
+
+    // dragging with the mouse moves one item, with Undo; the order is kept for the day on the device
+    const moveRow = async (t, to, below) => {
+      const r1 = await rowH(t).boundingBox(), r2 = await rowH(to).boundingBox(), x = r1.x + 80, y = r1.y + r1.height / 2;
+      await h.mouse.move(x, y); await h.mouse.down();
+      await h.mouse.move(x, r2.y + r2.height * (below ? 0.8 : 0.2), { steps: 10 });
+      await h.mouse.up(); await h.waitForTimeout(600);
+    };
+    await moveRow('Task H1', 'Task H2', true);
+    s = await seq(h, '#main');
+    ok(byClock(s.slice(0, 3).join() === 'Event H0,Task H2,Task H1') && s.indexOf('Task H1') === s.indexOf('Task H2') + 1, 'dragging the due task down past the timed task moves it there: ' + s.join(', '));
+    ok((await h.locator('.toast span').textContent()).startsWith('Moved: ') && await h.evaluate(() => Object.keys(S.dirty).length === 0 && !S.day.dirty), 'the move offers Undo and is not an edit for the sheet');
+    await h.click('.toast [data-a="toast"]');
+    ok(byClock((await seq(h, '#main')).join() === DEF.join()), 'Undo puts the default order back');
+    await moveRow('Task H5', 'Task H3', false);
+    const MOVED = DEF.slice(0, 6).concat(['Task H5', 'Task H3', 'Task H4'], DEF.slice(9));
+    s = await seq(h, '#main');
+    ok(byClock(s.join() === MOVED.join()) && s.indexOf('Task H5') === s.indexOf('Task H3') - 1, 'dragging a Next up task up above another moves it within the one list: ' + s.join(', '));
+    const keys = await h.evaluate(() => Object.keys(S.order));
+    ok(keys.indexOf('home|' + today) >= 0 && keys.every((k) => /^home\|/.test(k)), 'the order is saved under Home for today, and Today\'s own lists keep theirs: ' + keys.join(' '));
+    await h.reload(); await h.waitForSelector('.tabs'); await tab(h, 'home');
+    ok((await seq(h, '#main')).join() === s.join(), 'Home\'s order holds after a reload');
+    await tab(h, 'today');
+    ok((await names('Next up')).join() === 'Task H3,Task H4,Task H5' && (await names('Due today')).join() === 'Task H1', 'a drag on Home leaves Today\'s own order as it was');
+    const secs = await h.evaluate(() => [...document.querySelectorAll('#main .sec')].map((x) => (x.classList.contains('core') ? 'Core' : x.querySelector('.sh h2').textContent)));
+    ok(secs.slice(0, 5).join('|') === 'Due today|Core|Timeline|Next up|Also fits', 'Today still reads Due today, Core, Timeline, Next up, Also fits: ' + secs.join(', '));
+    // a new item lands near its natural place in the saved order
+    await req(API + '/_cal', { add: { title: 'Event H2', start: atHM(23, 59), end: atHM(23, 59, 30) } });
+    await tab(h, 'home');
+    await h.click('.hdr [data-a="refresh"]'); await synced(h); await sleep(150);
+    s = await seq(h, '#main');
+    ok(byClock(s.indexOf('Event H2') === s.indexOf('Event H1') + 1 && s[s.indexOf('Event H2') + 1] === '[Also fits]') && s.indexOf('Task H5') === s.indexOf('Task H3') - 1, 'a new event joins the saved order right after the item before it by time: ' + s.join(', '));
+
+    // rows act as on Today: swipes, the details' Not today, ticks and the ring
+    const swipe = (title, dist) => h.evaluate(async ([t, d]) => {
+      const r = [...document.querySelectorAll('#main .row[data-sw]')].find((x) => x.textContent.includes(t)), box = r.getBoundingClientRect(), y = box.top + box.height / 2, x0 = box.left + box.width * 0.5;
+      const ev = (type, x) => r.querySelector('.body').dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 9, pointerType: 'touch', clientX: x, clientY: y }));
+      const wait = () => new Promise((r) => setTimeout(r, 16));
+      ev('pointerdown', x0); for (let i = 1; i <= 12; i++) { await wait(); ev('pointermove', x0 + d * i / 12); } await wait(); await wait(); await wait(); await wait(); ev('pointerup', x0 + d);
+    }, [title, dist]).then(() => h.waitForTimeout(700));
+    const panel = (title, dir) => h.locator('#main .row[data-sw]', { hasText: title }).first().locator(dir > 0 ? '.swp.l button' : '.swp.r button');
+    await swipe('Task H3', -60);
+    ok((await panel('Task H3', -1).textContent()) === 'Not today', 'on Home a planned task opened to the left reads Not today');
+    await h.locator('.hdr h1').click(); await h.waitForTimeout(500);
+    await swipe('Task H6', -60);
+    ok((await panel('Task H6', -1).textContent()) === 'Add to today', 'on Home an Also fits task opened to the left reads Add to today');
+    await h.locator('.hdr h1').click(); await h.waitForTimeout(500);
+    await swipe('Event H1', -60);
+    ok((await panel('Event H1', -1).textContent()) === 'Hide from today', 'on Home an event opened to the left reads Hide from today');
+    await h.locator('.hdr h1').click(); await h.waitForTimeout(500);
+    await rowH('Task H3').locator('[data-a="open"]').click();
+    ok(await h.locator('#detail').isVisible() && await h.locator('#detail [data-a="doff"]').count() === 1, 'a task opened from Home offers Not today in its details');
+    await h.click('#detail .foot [data-a="close"]'); await h.waitForTimeout(400);
+    await h.click('#main [data-a="tick"][data-id="c0"]');
+    ok((await h.locator('#main [data-a="tick"][data-id="c0"]').getAttribute('aria-pressed')) === 'true', 'a core tick can be ticked on Home');
+    await tab(h, 'today');
+    ok((await h.locator('[data-a="tick"][data-id="c0"]').getAttribute('aria-pressed')) === 'true', 'and it shows ticked on Today');
+    await h.click('[data-a="tick"][data-id="c0"]');
+    await tab(h, 'home');
+    await rowH('Task H4').locator('[data-a="flip"]').click();
+    ok((await h.locator('.toast span').textContent()).startsWith('Done: Task H4') && await h.evaluate(() => S.tasks.find((t) => t.id === 'Th4').status === 'done'), 'the ring on Home marks a task done, with Undo');
+    ok(await h.locator('#main .row:not(.off)').filter({ has: h.locator('.ttl', { hasText: /^Task H4$/ }) }).count() === 0, 'and it leaves Home\'s open items');
+    ok(await h.locator('#main .rowlab').count() === 0 && (await seq(h, '#main')).indexOf('Task H6') >= 0, 'with Also fits empty, Task H6 having moved up to Next up, Home shows no Also fits label');
+    await tab(h, 'today');
+    ok((await names('Next up')).indexOf('Task H4') < 0, 'the task done on Home is gone from Today\'s Next up too');
+
+    // All: search, then View's grouping and filters; closed tasks follow the domain filter
+    await tab(h, 'all');
+    const qy = (await h.locator('#q').boundingBox()).y, cy = (await h.locator('.ctl .segs').boundingBox()).y;
+    ok((await h.locator('.hdr h1').textContent()) === 'All' && await h.locator('.ctl .segs [data-a="group"]').count() === 3 && await h.locator('[data-a="filter"]').count() === 1 && qy < cy, 'All has the search field, then Group by and Filter');
+    await h.click('[data-a="group"][data-v="domain"]');
+    await h.click('.fbtn'); await h.click('.chip[data-k="dom"][data-v="Work"]');
+    await shot(h, 'p_all_filtered');
+    ok((await texts(h, '.sec .sh h2')).join('|') === 'Work|Done' && (await names('Work')).join() === 'Task H1', 'the Work filter grouped by Domain leaves one open section, then Done: ' + (await texts(h, '.sec .sh h2')).join(', '));
+    const doneN = await names('Done');
+    ok(doneN.indexOf('Task H4') >= 0 && doneN.indexOf('Task H7') >= 0 && doneN.indexOf('Task H8') < 0 && (await h.locator('.hdr .sub').textContent()).includes('Work'), 'Done stays listed, narrowed by the domain filter, and the sub line names the filter');
+    await h.click('.chip[data-v="all"]'); await h.click('.fbtn'); await h.click('[data-a="group"][data-v="tier"]');
+    ok((await names('Done')).indexOf('Task H8') >= 0, 'with the filter cleared, every done task is listed');
+    await h.fill('#q', 'task h5');
+    ok((await h.locator('#main .row .ttl').allTextContents()).join() === 'Task H5', 'a search narrows the open part too');
+    await h.fill('#q', '');
+    await HC.close();
+
+    // wide: the side bar reads Today and Home, and Home is the right-hand column with no menus of its own
+    const { ctx: WC, page: w } = await device(1280, 800);
+    await vis(w, '.side .stat').click(); await w.fill('#code', API + '#' + key4); await w.click('[data-a="connect"]'); await synced(w); await w.click('.sheet [data-a="setclose"]');
+    ok((await texts(w, '.side nav .lbl')).join('|') === 'Today and Home|Buy|All' && await w.locator('[data-v="view"]').count() === 0, 'the side bar reads Today and Home, Buy, All');
+    ok((await texts(w, '.coltitle')).join('|') === 'Today\'s plan|Home' && await w.locator('.cols .col.wide .tctl').count() === 0 && await w.locator('.tctl').count() === 1, 'the right-hand column is Home, without a second row of menus');
+    const wr = await w.evaluate(() => [...document.querySelectorAll('.cols .col.wide .row:not(.rowlab)')].map((r) => r.dataset.ro));
+    ok(wr.length >= 10 && wr.every((x) => x === 'home') && (await seq(w, '.cols .col.wide'))[0] === 'Task H1', 'it holds the Home list, every item draggable');
+    await shot(w, 'd_home');
+    await w.evaluate(() => { S.ui.tab = 'home'; render(); });
+    ok((await texts(w, '.coltitle')).join('|') === 'Today\'s plan|Home' && await w.locator('.side [data-a="tab"][data-v="today"].on').count() === 1, 'Home on a wide screen is the same split, with Today and Home marked in the side bar');
+    await WC.close();
   }
 
   ok(errors.filter((e) => !/Framed by another site/.test(e)).length === 0, 'no script errors on any device: ' + errors.join(' | '));

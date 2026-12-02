@@ -335,7 +335,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.11.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.12.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -621,6 +621,15 @@ function applyOrder(ro, items, idOf) {
   const at = {}; list.forEach((id, i) => { at[id] = i; });
   return items.filter((x) => at[idOf(x)] != null).sort((a, b) => at[idOf(a)] - at[idOf(b)]).concat(items.filter((x) => at[idOf(x)] == null));
 }
+// On Home an id the saved order does not know (a new event, a task picked since) goes right after the nearest known one before it by time, or at the top.
+function homeOrder(units) {
+  const list = S.order[orderKey('home')]; if (!list || !list.length) return units;
+  const at = {}, head = [], after = {};
+  let prev = null;
+  list.forEach((id, i) => { at[id] = i; });
+  units.forEach((u) => { if (at[u.id] != null) prev = u.id; else if (prev == null) head.push(u); else (after[prev] = after[prev] || []).push(u); });
+  return head.concat(units.filter((u) => at[u.id] != null).sort((a, b) => at[a.id] - at[b.id]).reduce((acc, u) => acc.concat([u], after[u.id] || []), []));
+}
 const posOf = (t) => { const v = String(t.pos == null ? '' : t.pos).trim(), x = Number(v); return v !== '' && isFinite(x) ? x : null; };
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function todayModel(D) {
@@ -712,21 +721,35 @@ function todayModel(D) {
   const wait = D.waiting.filter((t) => !skip[t.id]), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
   const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'collapse' : 'show', () => { S.ui.open.else = !elseOpen; render(); })]
     .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).map((r) => (S.hidden[offKey(r.id)] ? Object.assign(r, { m2: 'Not today' + (r.m2 ? ' · ' + r.m2 : ''), off2: true }) : r)).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
-  const guessN = D.heads.concat(D.waiting, D.buysOpen).filter((t) => t.guessed).length, w = wide();
+  const guessN = D.heads.concat(D.waiting, D.buysOpen).filter((t) => t.guessed).length;
   const also = [];
   if (D.buysOpen.length) also.push(linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy')));
-  if (guessN) also.push(linkRow(pl(guessN, 'task has', 'tasks have') + ' guessed traits', 'review', go(w ? 'today' : 'view', { group: 'tier', filter: { guess: ['Guessed'] } })));
+  if (guessN) also.push(linkRow(pl(guessN, 'task has', 'tasks have') + ' guessed traits', 'review', go('all', { group: 'tier', filter: { guess: ['Guessed'] }, q: '' })));
   const tick = (id, title, m1, n, ro) => ({ kind: 'tick', id: id, title: title, m1: m1, n: n, on: ticked(id), ro: ro, rid: id });
   const cItems = cOrd.map((i, k) => tick('c' + i, core[i].t, core[i].place, k + 1, 'core')), aItems = aOrd.map((i) => tick('a' + i, anytime[i], '', 0, 'any'));
   const coreRows = cItems.concat(cItems.length && S.settings.divider ? [{ kind: 'label', title: S.settings.divider }] : [], aItems);
-  const dueIds = {}, dueRows = rowsOf(D, applyOrder('due', anyToday, (t) => t.id), 'tier', { chain: true, wrap: true, skip: skip });
+  const dueOrd = applyOrder('due', anyToday, (t) => t.id), dueIds = {}, dueRows = rowsOf(D, dueOrd, 'tier', { chain: true, wrap: true, skip: skip });
   anyToday.forEach((t) => { dueIds[t.id] = true; });
   dueRows.forEach((r) => { if (r.kind === 'task' && dueIds[r.id]) { r.ro = 'due'; r.rid = r.id; } });
   const doneN = cItems.concat(aItems).filter((c) => c.on).length, coreMin = !!S.ui.coreMin;
+  // Home: the same pieces as one list. By time to start with: due, all-day events, what is already under way, the core and Next up,
+  // the rest of the day by the clock, then Also fits. Each unit's first row is its handle; the rows under it move with it.
+  const hu = (id, rows, fits) => { rows[0] = Object.assign({}, rows[0], { ro: 'home', rid: id }); return { id: id, rows: rows, fits: !!fits }; };
+  const nowHM = hmOf(new Date().getHours() * 60 + new Date().getMinutes()), tl = { early: [], late: [] };
+  const evHome = evAll.filter((e) => !offEv(e)), tRows = (t) => (D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { chain: true, wrap: true, skip: skip }));
+  evHome.filter((e) => e.time).map((e) => ({ k: e.time, u: hu(e.key, eventRows(D, e, { clear: true })) })).concat(timedTasks.map((t) => ({ k: t.time, u: hu(t.id, tRows(t)) })))
+    .sort((a, b) => cmpStr(a.k, b.k)).forEach((x) => tl[x.k <= nowHM ? 'early' : 'late'].push(x.u));
+  const homeDef = dueOrd.map((t) => hu(t.id, tRows(t)))
+    .concat(evHome.filter((e) => !e.time).map((e) => hu(e.key, eventRows(D, e, { clear: true }))), tl.early, cItems.concat(aItems).map((r) => hu(r.id, [r])),
+      applyOrder('next', pickedUnits.concat(top), uid).map((u) => hu(uid(u), unitRows(u))), tl.late, applyOrder('fits', poolUnits, uid).map((u) => hu(uid(u), unitRows(u), true)));
+  const homeUs = homeOrder(homeDef);
+  let fitsAt = homeUs.length;
+  while (fitsAt > 0 && homeUs[fitsAt - 1].fits) fitsAt--;
+  const home = { n: homeUs.length, rows: homeUs.reduce((acc, u, i) => acc.concat(i === fitsAt ? [{ kind: 'label', title: 'Also fits' }] : [], u.rows), []) };
   // The plan proper: what is due, timed, picked or in Next up. A task outside it can be added to today with a swipe to the left.
   const plan = {};
   timedTasks.concat(anyToday, picked).concat(top.reduce((a, u) => a.concat(u.members), [])).forEach((t) => { plan[t.id] = true; });
-  return { ids: ids, plan: plan, ctl: { place: place, manual: !!C.place, laptop: !!C.laptop, dom: C.dom || '', heading: heading }, sections: nonEmpty([
+  return { ids: ids, plan: plan, home: home, ctl: { place: place, manual: !!C.place, laptop: !!C.laptop, dom: C.dom || '', heading: heading }, sections: nonEmpty([
     { title: 'Due today', count: String(dueRows.length), rows: dueRows },
     { title: 'Core', count: '', core: coreRows.length ? { open: !coreMin, n: doneN, m: coreRows.filter((r) => r.kind === 'tick').length } : null, rows: coreMin ? [] : coreRows },
     { title: 'Timeline', count: String(evs.length + timedTasks.length), rows: timeline },
@@ -736,34 +759,33 @@ function todayModel(D) {
     { title: 'Also open', count: '', rows: also }]) };
 }
 const TITLES = { Archived: 'Archived · when convenient', Phone: 'Phone · online', Desk: 'Desk · online', Home: 'Home · physical', Out: 'Out · physical' };
-function viewModel(D, todayIds) {
+// All groups and filters the open tasks (the View tab before 1.12.0), narrowed by the search when one is typed.
+function viewModel(D, q) {
   const X = D.X, F = S.ui.filter || {}, has = (k, v) => (F[k] || []).indexOf(v) >= 0, any = (k) => (F[k] || []).length > 0;
-  const pass = (t) => !(any('dom') && !has('dom', t.dom)) && !(any('wh') && !has('wh', t.wh)) && !(any('mode') && !has('mode', t.wh === 'Phone' || t.wh === 'Desk' ? 'Online' : 'Physical'))
-    && !(any('tier') && !has('tier', X[t.id].etier)) && !(any('guess') && !t.guessed);
+  const match = (t) => !q || [t.t, t.place, t.chain, t.notes, t.label].join(' ').toLowerCase().indexOf(q) >= 0;
+  const traits = (t) => !(any('dom') && !has('dom', t.dom)) && !(any('wh') && !has('wh', t.wh)) && !(any('mode') && !has('mode', t.wh === 'Phone' || t.wh === 'Desk' ? 'Online' : 'Physical'));
+  const pass = (t) => match(t) && traits(t) && !(any('tier') && !has('tier', X[t.id].etier)) && !(any('guess') && !t.guessed);
   const fKeys = ['dom', 'wh', 'mode', 'tier', 'guess'], fCount = fKeys.reduce((n, k) => n + (F[k] || []).length, 0), fWords = fKeys.reduce((a, k) => a.concat(F[k] || []), []);
-  const out = !!todayIds;   // desktop home: tasks already in Today's plan are left out of View
-  const pool = D.heads.filter((t) => pass(t) && !(out && todayIds[t.id]));
-  const leftOut = out ? D.heads.filter((t) => pass(t) && todayIds[t.id]).length : 0;
+  const pool = D.heads.filter(pass);
   const grp = GROUPS[S.ui.group] ? S.ui.group : 'tier', KEY = { tier: (t) => X[t.id].etier, domain: (t) => t.dom, where: (t) => t.wh }[grp];
   const RANK = { Prio: 0, Active: 1, Archived: 2 }, DOMR = { Work: 0, Personal: 1, Admin: 2 }, sorter = byDue(D);
   const byPrio = (a, b) => (RANK[X[a.id].etier] - RANK[X[b.id].etier]) || (X[a.id].etier === 'Prio' ? sorter(a, b) : 0) || (DOMR[a.dom] - DOMR[b.dom]);
   const whOk = (g) => (!any('wh') || has('wh', g)) && (!any('mode') || has('mode', g === 'Phone' || g === 'Desk' ? 'Online' : 'Physical'));
-  const guessMode = any('guess'), o = { chain: grp !== 'where', confirm: guessMode };
-  const headOf = (w) => D.ancestors(w).filter((a) => !D.closed(a)).slice(-1)[0] || w;
+  const guessMode = any('guess'), listAll = guessMode || !!q, o = { chain: grp !== 'where', confirm: guessMode };
   const sections = nonEmpty(GROUPS[grp].map((g) => {
     let ts = pool.filter((t) => KEY(t) === g);
     if (grp === 'tier') return sec(D, TITLES[g] || g, g === 'Prio' ? ts.slice().sort(sorter) : ts, 'tier', o);
     ts = ts.slice().sort(byPrio);
     if (grp === 'domain') return sec(D, g, ts, 'dom', o);
     if (!whOk(g)) return { title: g, count: '', rows: [] };
-    const later = guessMode ? [] : D.waiting.filter((t) => t.wh === g && pass(t) && !(out && (todayIds[t.id] || todayIds[headOf(t).id])));
+    const later = listAll ? [] : D.waiting.filter((t) => t.wh === g && pass(t));
     const count = String(ts.length) + (later.length ? ' now · ' + later.length + ' waiting' : '');
     const wk = 'w:' + g, wOpen = !!S.ui.open[wk];
     const fold = later.length ? [linkRow(pl(later.length, 'step here waits', 'steps here wait') + ' on an earlier step', wOpen ? 'collapse' : 'show', () => { S.ui.open[wk] = !wOpen; render(); })] : [];
     const laterRows = wOpen ? later.slice().sort((a, b) => ((placeStr(a) ? 0 : 1) - (placeStr(b) ? 0 : 1)) || placeStr(a).localeCompare(placeStr(b))).map((w) => waitRow(D, w, 'wh', 'group')) : [];
     if (g !== 'Out') return { title: TITLES[g], count: count, rows: rowsOf(D, ts, 'wh', o).concat(fold, laterRows) };
     const items = ts.map((t) => ({ np: placeStr(t) ? 0 : 1, k: placeStr(t), o: 0, rows: taskRow(D, t, 'wh', o) }));
-    if (!any('dom') && !any('tier') && !guessMode) {
+    if (!any('dom') && !any('tier') && !listAll) {
       const shops = [];
       D.buysOpen.filter((b) => b.wh === 'Out').forEach((b) => { const p = placeOf(b); if (shops.indexOf(p) < 0) shops.push(p); });
       shops.forEach((p) => { items.push({ np: p === 'Shop not set' ? 1 : 0, k: p, o: 2, rows: [linkRow(p + ' · ' + D.buysOpen.filter((b) => b.wh === 'Out' && placeOf(b) === p).length + ' to buy', 'open Buy', go('buy', { buyFocus: p }))] }); });
@@ -771,29 +793,25 @@ function viewModel(D, todayIds) {
     items.sort((a, b) => (a.np - b.np) || a.k.localeCompare(b.k) || (a.o - b.o));
     return { title: TITLES[g], count: count, rows: items.reduce((acc, it) => acc.concat(it.rows), []).concat(fold, laterRows) };
   }));
-  // Reviewing guesses covers every open item: steps that still wait and Buy items are listed after the actionable tasks.
-  const gWait = guessMode ? D.waiting.filter(pass) : [], gBuy = guessMode ? D.buysOpen.filter(pass) : [];
-  if (gWait.length) sections.push({ title: 'Waiting on an earlier step', count: String(gWait.length), rows: gWait.map((w) => waitRow(D, w, '', false, true)) });
-  if (gBuy.length) sections.push(sec(D, 'Buy', gBuy, 'buysec', { confirm: true }));
+  // A search, and reviewing guesses, cover every open item: steps that still wait and Buy items are listed after the actionable tasks.
+  const gWait = listAll ? D.waiting.filter(pass) : [], gBuy = listAll ? D.buysOpen.filter(pass) : [];
+  if (gWait.length) sections.push({ title: 'Waiting on an earlier step', count: String(gWait.length), rows: gWait.map((w) => (guessMode ? waitRow(D, w, '', false, true) : waitRow(D, w, '', 'group'))) });
+  if (gBuy.length) sections.push(sec(D, 'Buy', gBuy, 'buysec', { confirm: guessMode }));
   const guessed = pool.filter((t) => t.guessed).concat(gWait, gBuy);
   if (guessMode && guessed.length > 1) sections.unshift({ title: 'To review', count: '', rows: [linkRow('All ' + guessed.length + ' look right', 'confirm', () => { guessed.forEach((t) => touch(t, { guessed: false })); S.ui.filter = {}; save(); render(); })] });
-  const sub = pool.length + ' of ' + D.heads.length + ' open' + (fWords.length ? ' · ' + fWords.join(', ') : '');
-  const plan = S.ui.range === 'today' ? 'Today\'s plan' : 'the plan';
-  const emptyText = D.heads.length === 0 ? 'Nothing is open. Tap + to add a task.' : (out && leftOut > 0 && fCount === 0) ? 'Everything open is already in ' + plan + '.' : (out && leftOut > 0) ? 'Every match is already in ' + plan + '.' : 'No open task matches these filters.';
-  return { sections: sections, sub: sub, grp: grp, F: F, fCount: fCount, has: has, leftOut: leftOut, empty: sections.length === 0, emptyText: emptyText,
-    note: out ? (leftOut ? pl(leftOut, 'task is', 'tasks are') + ' in ' + plan + ' and left out here. ' : '') + sub + '.' : '' };
+  // Done and dropped tasks are narrowed by the search and by domain, where and mode; tier and guesses are about open tasks.
+  return { sections: sections, grp: grp, F: F, fCount: fCount, fWords: fWords, has: has, guessMode: guessMode, openEmpty: sections.length === 0, closedOk: (t) => match(t) && traits(t) };
 }
 function allModel(D) {
-  const q = norm(S.ui.q), match = (t) => !q || [t.t, t.place, t.chain, t.notes, t.label].join(' ').toLowerCase().indexOf(q) >= 0;
-  const done = S.tasks.filter((t) => t.status === 'done' && (q || !t.buy)).filter(match), dropped = S.tasks.filter((t) => t.status === 'dropped' && (q || !t.buy)).filter(match);
+  const q = norm(S.ui.q), V = viewModel(D, q);
+  const done = S.tasks.filter((t) => t.status === 'done' && (q || !t.buy) && V.closedOk(t)), dropped = S.tasks.filter((t) => t.status === 'dropped' && (q || !t.buy) && V.closedOk(t));
   const recent = (a, b) => ((a.doneAt || a.updated) > (b.doneAt || b.updated) ? -1 : 1);
-  const open = nonEmpty(q ? [sec(D, 'Open', D.heads.filter(match), '', {}),
-    { title: 'Waiting on an earlier step', count: String(D.waiting.filter(match).length), rows: D.waiting.filter(match).map((w) => waitRow(D, w, '', 'group')) },
-    sec(D, 'Buy', D.buysOpen.filter(match), 'buysec', {})]
-    : [sec(D, 'Open', D.heads, '', { chain: true })].concat(D.buysOpen.length ? [{ title: 'Buy', count: '', rows: [linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy'))] }] : []));
-  const closedSecs = nonEmpty([sec(D, 'Done', done.sort(recent), '', {}), sec(D, 'Dropped', dropped.sort(recent), '', {})]);
-  return { open: open, closed: closedSecs, empty: open.length + closedSecs.length === 0, emptyText: q ? 'Nothing matches this search.' : 'Nothing here yet. Tap + to add a task.',
-    sub: D.heads.length + ' open · ' + D.waiting.length + ' waiting · ' + S.tasks.filter((t) => t.status === 'done' && !t.buy).length + ' done' };
+  const open = V.sections.concat(!q && !V.guessMode && D.buysOpen.length ? [{ title: 'Buy', count: '', rows: [linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy'))] }] : []);
+  const closedSecs = nonEmpty([sec(D, 'Done', done.sort(recent), '', {}), sec(D, 'Dropped', dropped.sort(recent), '', {})]), none = open.length + closedSecs.length === 0;
+  const emptyText = q ? (none ? 'Nothing matches this search.' : V.openEmpty && V.fCount ? 'No open task matches these filters.' : '')
+    : !V.openEmpty ? '' : D.heads.length ? 'No open task matches these filters.' : none ? 'Nothing here yet. Tap + to add a task.' : 'Nothing is open. Tap + to add a task.';
+  return { V: V, open: open, closed: closedSecs, emptyText: emptyText, clear: !!emptyText && V.fCount > 0,
+    sub: D.heads.length + ' open · ' + D.waiting.length + ' waiting · ' + S.tasks.filter((t) => t.status === 'done' && !t.buy).length + ' done' + (V.fWords.length ? ' · ' + V.fWords.join(', ') : '') };
 }
 function buyModel(D) {
   const live = D.buys.filter((t) => t.status !== 'dropped');
@@ -845,7 +863,7 @@ const XICON = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24
 const PLUS = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const ICON = {
   today: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
-  view: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  home: '<path d="M11 7h9M11 17h9M4 5.5L6 4v6M3.6 14.8A1.6 1.6 0 0 1 6.7 15.3c0 1.5-3.1 2.4-3.1 4.7h3.2"/>',
   buy: '<path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',
   all: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   left: '<path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/>',
@@ -874,10 +892,10 @@ function rowHtml(r, ed) {
     if (r.lid && !r.lwait) lead = '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.lid) + '" aria-label="' + esc((r.ldone ? 'Reopen: ' : 'Mark done: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
     else if (r.links > 1) lead = '<button type="button" class="lead" data-a="bund" data-id="' + esc(r.id) + '" aria-expanded="' + !!r.bopen + '" aria-label="' + esc((r.bopen ? 'Collapse the tasks of: ' : 'Show the tasks of: ') + r.title) + '"><i class="ring' + (r.ldone ? ' done' : '') + '">' + CHECK + '</i></button>';
     const clr = r.sw ? '<button type="button" class="xhide' + (r.cleared ? ' back' : '') + '" data-a="evhide" data-id="' + esc(r.id) + '" aria-label="' + esc((r.cleared ? 'Back on today: ' : 'Hide from today: ') + r.title) + '">' + (r.cleared ? 'Back on today' : XICON) + '</button>' : '';
-    return '<div class="' + cls + (r.ldone || r.cleared ? ' off' : '') + '"' + (r.sw ? ' data-sw="e" data-sid="' + esc(r.id) + '" data-swl="1"' : '') + '>' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + clr + '</div>';
+    return '<div class="' + cls + (r.ldone || r.cleared ? ' off' : '') + '"' + (r.sw ? ' data-sw="e" data-sid="' + esc(r.id) + '" data-swl="1"' : '') + ro + '>' + barHtml(r) + lead + '<' + B + ' class="body" data-a="ev" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + clr + '</div>';
   }
   if (r.kind === 'link') return '<div class="' + cls + '"><span class="lead chev"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></span><button type="button" class="body" data-a="link" data-v="' + r.i + '">' + inner + '</button></div>';
-  if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
+  if (r.kind === 'wait') return '<div class="' + cls + '"' + ro + '>' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
   const label = (r.dropped ? 'Restore: ' : r.done ? 'Reopen: ' : 'Mark done: ') + r.title;
   const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '"' + (!r.done ? ' data-swl="1"' : '');
   return '<div class="' + cls + '"' + sw + ro + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
@@ -923,10 +941,10 @@ function viewCtlHtml(V) {
   }
   return h;
 }
-/** One row of menus: the days shown, and for Today where the owner is, whether a laptop is at hand, and which domain. */
-function todayCtlHtml(C) {
+/** One row of menus: the days shown (not on Home), and for Today where the owner is, whether a laptop is at hand, and which domain. */
+function todayCtlHtml(C, noRange) {
   const sel = (k, label, opts, cur) => '<select data-c="' + k + '" aria-label="' + label + '">' + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
-  let h = sel('trange', 'Days shown', Object.keys(RANGES).map((k) => [k, RANGES[k][0]]), RANGES[S.ui.range] ? S.ui.range : 'today');
+  let h = noRange ? '' : sel('trange', 'Days shown', Object.keys(RANGES).map((k) => [k, RANGES[k][0]]), RANGES[S.ui.range] ? S.ui.range : 'today');
   if (C) h += sel('tplace', 'Where you are', [['auto', (C.place === 'out' ? 'Out' : 'Home') + ' (auto)'], ['home', 'Home'], ['out', 'Out']], C.manual ? C.place : 'auto')
     + sel('tlaptop', 'Laptop', [['on', 'Laptop'], ['off', 'No laptop']], C.laptop ? 'on' : 'off') + sel('tdom', 'Domain', [['', 'All'], ['Work', 'Work'], ['Personal', 'Personal'], ['Admin', 'Admin']], C.dom);
   return '<div class="ctl tctl">' + h + '</div>';
@@ -969,20 +987,32 @@ function statusWord() {
   if (S.err) return n ? n + ' waiting' : 'Sync problem';
   return n ? n + ' waiting' : 'Synced';
 }
+// Home is always today, whatever range Today shows; its one list sits under one heading.
+function homeHtml(H) {
+  return H.n ? secsHtml([{ title: 'In order', count: String(H.n), rows: H.rows }])
+    : emptyHtml('Nothing planned for today yet.' + (S.tasks.length || S.events.length || S.conn.url ? '' : ' Tap + to add a task, and paste the connection code in Settings to sync.'));
+}
 function mainHtml(D) {
   const tab = S.ui.tab, w = wide(), dateText = DAYS[new Date().getDay()] + ', ' + fmtDay(D.today);
   const ranged = S.ui.range !== 'today' && !!RANGES[S.ui.range], T = ranged ? rangeModel(D) : todayModel(D);
-  const menus = todayCtlHtml(ranged ? null : T.ctl);
+  const menus = todayCtlHtml(ranged ? null : T.ctl), homeM = () => (ranged ? todayModel(D) : T).home;
   const planTitle = ranged ? RANGES[S.ui.range][0] : 'Today', planSub = ranged ? (T.from === T.to ? DAYS[dayOf(T.from)] + ', ' + fmtDay(T.from) : fmtDay(T.from) + ' to ' + fmtDay(T.to)) : dateText;
-  const planBody = ranged ? (T.sections.length ? secsHtml(T.sections) : emptyHtml('Nothing is scheduled or due in this range.')) : null;
-  if (w && (tab === 'today' || tab === 'view')) {
-    const V = viewModel(D, T.ids);
-    return { title: planTitle, sub: planSub, html: '<div class="cols"><div class="col" style="flex:0 1 ' + S.ui.split + '%"><h2 class="coltitle">' + (ranged ? 'Plan' : 'Today\'s plan') + '</h2>' + menus + (ranged ? planBody : sugHtml(D) + secsHtml(T.sections)) + '</div>'
-      + '<div class="split" role="separator" aria-orientation="vertical" aria-label="Drag to change the column widths" tabindex="0" title="Drag to change the column widths"></div><div class="col wide"><h2 class="coltitle">View</h2>' + viewCtlHtml(V) + '<p class="note">' + esc(V.note) + '</p>' + (V.empty ? emptyHtml(V.emptyText, V.fCount > 0) : '') + '<div id="lists">' + secsHtml(V.sections) + '</div></div>' + detailCol(D) + '</div>' };
+  const planBody = () => (ranged ? (T.sections.length ? secsHtml(T.sections) : emptyHtml('Nothing is scheduled or due in this range.')) : null);
+  if (w && (tab === 'today' || tab === 'home')) {
+    // Both columns show the same rows: a row's details open under the copy that was tapped.
+    const H = homeM(), mine = S.ui.dside === 'home' && H.rows.some((r) => r.id && (r.id === S.ui.detail || r.id === S.ui.ev));
+    INL = mine;
+    const left = ranged ? planBody() : sugHtml(D) + secsHtml(T.sections);
+    if (mine) INL = false;
+    const right = homeHtml(H);
+    // A task edited out of the plan (a new Where, a date, Not today) lands in Everything else: that fold opens so its details stay in place.
+    if (!INL && !ranged && D.byId[S.ui.detail] && !S.ui.open.else) { S.ui.open.else = true; INL = false; return mainHtml(D); }
+    return { title: planTitle, sub: planSub, html: '<div class="cols"><div class="col" style="flex:0 1 ' + S.ui.split + '%"><h2 class="coltitle">' + (ranged ? 'Plan' : 'Today\'s plan') + '</h2>' + menus + left + '</div>'
+      + '<div class="split" role="separator" aria-orientation="vertical" aria-label="Drag to change the column widths" tabindex="0" title="Drag to change the column widths"></div><div class="col wide homecol"><h2 class="coltitle">Home</h2>' + right + '</div>' + detailCol(D) + '</div>' };
   }
-  if (tab === 'view') {
-    const V = viewModel(D, null);
-    return { title: 'View', sub: V.sub, html: '<div class="col">' + viewCtlHtml(V) + (V.empty ? emptyHtml(V.emptyText, V.fCount > 0) : '') + '<div id="lists" class="col">' + secsHtml(V.sections) + '</div></div>' };
+  if (tab === 'home') {
+    const C = ranged ? todayModel(D) : T;
+    return { title: 'Home', sub: dateText, html: '<div class="col homecol">' + todayCtlHtml(C.ctl, true) + homeHtml(C.home) + '</div>' };
   }
   if (tab === 'buy') {
     const B = buyModel(D), half = Math.ceil(B.sections.length / 2);
@@ -990,13 +1020,15 @@ function mainHtml(D) {
     return { title: 'Buy', sub: B.sub, html: body };
   }
   if (tab === 'all') {
-    const find = '<div class="find"><label for="q">Search</label><input id="q" class="fld" type="search" data-i="q" value="' + esc(S.ui.q) + '" autocomplete="off"></div>';
-    return { title: 'All', sub: allModel(D).sub, html: w ? '<div class="cols"><div class="col wide">' + find + '<div id="lists" class="col">' + allListsHtml(D) + '</div></div>' + detailCol(D) + '</div>' : '<div class="col">' + find + '<div id="lists" class="col">' + allListsHtml(D) + '</div></div>' };
+    // The search, then the grouping and filters; typing redraws only #lists, so the field keeps its focus.
+    const A = allModel(D), top = '<div class="find"><label for="q">Search</label><input id="q" class="fld" type="search" data-i="q" value="' + esc(S.ui.q) + '" autocomplete="off"></div>' + viewCtlHtml(A.V);
+    const lists = '<div id="lists" class="col">' + allListsHtml(D, A) + '</div>';
+    return { title: 'All', sub: A.sub, html: w ? '<div class="cols"><div class="col wide">' + top + lists + '</div>' + detailCol(D) + '</div>' : '<div class="col">' + top + lists + '</div>' };
   }
-  if (ranged) return { title: planTitle, sub: planSub, html: '<div class="col">' + menus + planBody + '</div>' };
+  if (ranged) return { title: planTitle, sub: planSub, html: '<div class="col">' + menus + planBody() + '</div>' };
   return { title: 'Today', sub: dateText, html: '<div class="col">' + menus + sugHtml(D) + (S.tasks.length || S.events.length ? secsHtml(T.sections) : emptyHtml(S.conn.url ? 'Nothing here yet. Tap + to add a task.' : 'Nothing here yet. Tap + to add a task, and paste the connection code in Settings to sync.')) + '</div>' };
 }
-function allListsHtml(D) { const A = allModel(D); return (A.empty ? emptyHtml(A.emptyText) : '') + secsHtml(A.open) + secsHtml(A.closed); }
+function allListsHtml(D, A) { A = A || allModel(D); return (A.emptyText ? emptyHtml(A.emptyText, A.clear) : '') + secsHtml(A.open) + secsHtml(A.closed); }
 const eventOf = () => S.events.filter((e) => e.key === S.ui.ev)[0] || null;
 const backMinor = () => { const p = String(S.backend || '').split('.'); return +p[0] === BACKEND_MAJOR ? +p[1] : -1; };
 const canEditEvents = () => backMinor() >= 1;
@@ -1085,7 +1117,7 @@ function detailHtml(D, t) {
     if (pk === 'after') h += '<div class="find"><label class="cap" for="aq">Find</label><input id="aq" class="fld" type="search" data-i="aq" value="' + esc(S.ui.afterQ) + '" autocomplete="off"></div><div class="alist" id="alist">' + afterListHtml(D, t) + '</div>';
   }
   if (pk !== 'after' || t.buy) h += '<div class="notes"><label class="cap" for="dNotes">Notes</label><textarea id="dNotes" class="fld" rows="' + (wide() ? 4 : 5) + '" data-i="notes">' + esc(t.notes) + '</textarea></div>';
-  const offOk = S.ui.tab === 'today' && t.status === 'open';
+  const offOk = (S.ui.tab === 'today' || S.ui.tab === 'home') && t.status === 'open';
   h += '<div class="foot"><button type="button" class="btn dark" data-a="close">Close</button>' + (offOk ? '<button type="button" class="btn" data-a="doff">' + (S.hidden[offKey(t.id)] ? 'Back on today' : 'Not today') + '</button>' : '') + '<button type="button" class="btn" data-a="drop">' + (dropped ? 'Restore' : 'Drop') + '</button></div>'
     + '<p class="note" style="padding:0">Changes save as you make them.' + (inl ? '' : ' The ring beside the title marks it done.') + '</p>';
   return h;
@@ -1118,7 +1150,7 @@ function detailInlineHtml(D, t) {
     + '<textarea id="dNotes" rows="1" data-i="notes" aria-label="Notes" placeholder="Notes">' + esc(t.notes) + '</textarea>'
     + '<div class="il"><span class="info">' + esc(info.join(' · ') || 'Changes save as you make them.') + '</span>'
     + (t.guessed && !closed ? '<button type="button" class="mini" data-a="dconfirm">Looks right</button>' : '')
-    + (S.ui.tab === 'today' && t.status === 'open' ? '<button type="button" class="mini" data-a="doff">' + (S.hidden[offKey(t.id)] ? 'Back on today' : 'Not today') + '</button>' : '')
+    + ((S.ui.tab === 'today' || S.ui.tab === 'home') && t.status === 'open' ? '<button type="button" class="mini" data-a="doff">' + (S.hidden[offKey(t.id)] ? 'Back on today' : 'Not today') + '</button>' : '')
     + '<button type="button" class="mini" data-a="drop">' + (t.status === 'dropped' ? 'Restore' : 'Drop') + '</button><button type="button" class="mini" data-a="close">Close</button></div>';
 }
 function setScope(v) { S.ui.evScope = v === 'all' ? 'all' : 'one'; const e = eventOf(); if (e && S.evEdits[e.key]) { S.evEdits[e.key].scope = S.ui.evScope; save(); queueSync(); } }
@@ -1174,25 +1206,28 @@ function toastHtml() {
 function render() {
   if (parked) { $('#app').innerHTML = '<div class="park"><p>Docket is open in another tab or window.</p><button type="button" class="btn dark" data-a="unpark">Use Docket here</button></div>'; return; }
   const keep = keepFocus();
+  if (!{ today: 1, home: 1, buy: 1, all: 1 }[S.ui.tab]) S.ui.tab = 'all';   // View went into All in 1.12.0
   LINKS = [];
   const D = derive();
   CUR = D; INL = false;
-  const M = mainHtml(D), tab = S.ui.tab, w = wide(), home = tab === 'today' || tab === 'view';
+  const M = mainHtml(D), tab = S.ui.tab, w = wide(), home = tab === 'today' || tab === 'home';
   const tabBtn = (k, label) => '<button type="button" class="' + (tab === k ? 'on' : '') + '" data-a="tab" data-v="' + k + '"' + (tab === k ? ' aria-current="page"' : '') + '><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICON[k] + '</svg><span>' + label + '</span></button>';
   const min = !!S.ui.rail, st = statusWord();
   const nav = (k, label, on) => '<button type="button" class="' + (on ? 'on' : '') + '" data-a="tab" data-v="' + k + '" title="' + label + '" aria-label="' + label + '"' + (on ? ' aria-current="page"' : '') + '>' + svg(k, 18) + '<span class="lbl">' + label + '</span></button>';
   const dot = !S.conn.url ? 'off' : S.err ? 'bad' : /waiting/.test(st) ? 'wait' : '';
   const t = D.byId[S.ui.detail];
   let h = '<div class="side' + (min ? ' min' : '') + '"><div class="shead"><div class="logo lbl">Docket</div><button type="button" class="railb" data-a="rail" title="' + (min ? 'Expand the side bar' : 'Minimize the side bar') + '" aria-label="' + (min ? 'Expand the side bar' : 'Minimize the side bar') + '" aria-expanded="' + !min + '">' + svg(min ? 'right' : 'left', 18) + '</button></div>'
-    + '<nav>' + nav('today', 'Today and View', home) + nav('buy', 'Buy', tab === 'buy') + nav('all', 'All', tab === 'all') + '</nav>'
+    + '<nav>' + nav('today', 'Today and Home', home) + nav('buy', 'Buy', tab === 'buy') + nav('all', 'All', tab === 'all') + '</nav>'
     + '<button type="button" class="btn" data-a="addopen" title="Add task" aria-label="Add task">' + PLUS.replace('width="22" height="22"', 'width="16" height="16"') + '<span class="lbl">Add task</span></button>'
     + '<button type="button" class="stat' + (S.err ? ' bad' : '') + '" data-a="settings" title="' + esc(st) + '" aria-label="' + esc('Sync: ' + st) + '"><i class="dot ' + dot + '"></i><span class="lbl">' + esc(st) + '</span></button></div>'
-    + '<div class="shell">' + headerHtml(M.title, M.sub, tab === 'today' || (w && tab === 'view')) + '<div class="main" id="main">' + M.html + '</div>'
-    + (S.ui.selecting ? bulkHtml() : '') + '<div class="tabs"' + (S.ui.selecting ? ' hidden' : '') + '>' + tabBtn('today', 'Today') + tabBtn('view', 'View') + '<div class="plusw"><button type="button" class="plus" data-a="addopen" aria-label="Add a task">' + PLUS + '</button></div>' + tabBtn('buy', 'Buy') + tabBtn('all', 'All') + '</div></div>'
+    + '<div class="shell">' + headerHtml(M.title, M.sub, home) + '<div class="main" id="main">' + M.html + '</div>'
+    + (S.ui.selecting ? bulkHtml() : '') + '<div class="tabs"' + (S.ui.selecting ? ' hidden' : '') + '>' + tabBtn('today', 'Today') + tabBtn('home', 'Home') + '<div class="plusw"><button type="button" class="plus" data-a="addopen" aria-label="Add a task">' + PLUS + '</button></div>' + tabBtn('buy', 'Buy') + tabBtn('all', 'All') + '</div></div>'
     + toastHtml();
-  if (t && !w) h += '<button type="button" class="scrim" data-a="close" aria-label="Close the details"></button><div class="sheet tall" id="detail" role="dialog" aria-label="Task details">' + detailHtml(D, t) + '</div>';
+  // On a wide screen details open in place; when no row on the page shows the item, they open as a sheet instead.
+  const sheet = !w || !INL;
+  if (t && sheet) h += '<button type="button" class="scrim" data-a="close" aria-label="Close the details"></button><div class="sheet tall" id="detail" role="dialog" aria-label="Task details">' + detailHtml(D, t) + '</div>';
   const ev = t ? null : eventOf();
-  if (ev && !w) h += '<button type="button" class="scrim" data-a="close" aria-label="Close the details"></button><div class="sheet" id="detail" role="dialog" aria-label="Event details">' + eventHtml(D, ev) + '</div>';
+  if (ev && sheet) h += '<button type="button" class="scrim" data-a="close" aria-label="Close the details"></button><div class="sheet" id="detail" role="dialog" aria-label="Event details">' + eventHtml(D, ev) + '</div>';
   if (S.ui.adding) h += addHtml();
   if (S.ui.settings) h += settingsHtml();
   const was = sheetSnap();
@@ -1389,8 +1424,8 @@ const ACT = {
   syncnow() { sync(); },
   flip(el) { const t = taskById(el.dataset.id); if (t) finish(t); },
   chain(el) { S.ui.open[el.dataset.id] = !S.ui.open[el.dataset.id]; },
-  open(el) { Object.assign(S.ui, { detail: wide() && S.ui.detail === el.dataset.id ? '' : el.dataset.id, ev: '', picker: '', afterQ: '', adding: false, toast: null }); },
-  ev(el) { Object.assign(S.ui, { ev: wide() && S.ui.ev === el.dataset.id ? '' : el.dataset.id, evScope: 'one', detail: '', picker: '', adding: false, toast: null }); },
+  open(el) { Object.assign(S.ui, { detail: wide() && S.ui.detail === el.dataset.id ? '' : el.dataset.id, dside: el.closest('.homecol') ? 'home' : '', ev: '', picker: '', afterQ: '', adding: false, toast: null }); },
+  ev(el) { Object.assign(S.ui, { ev: wide() && S.ui.ev === el.dataset.id ? '' : el.dataset.id, dside: el.closest('.homecol') ? 'home' : '', evScope: 'one', detail: '', picker: '', adding: false, toast: null }); },
   evscope(el) { setScope(el.dataset.v); },
   corefold() { S.ui.coreMin = !S.ui.coreMin; save(); },
   refresh() { if (S.conn.url && navigator.onLine) sync(); },
@@ -1577,7 +1612,7 @@ function leftAction(t, onToday) {
   return { label: 'Add to today', tone: 'info', removes: onToday, run: () => addToday(t) };
 }
 function swipeActions(kind, id) {
-  const out = { r: null, l: null }, onToday = S.ui.tab === 'today' && S.ui.range === 'today';
+  const out = { r: null, l: null }, onToday = (S.ui.tab === 'today' || S.ui.tab === 'home') && (S.ui.range === 'today' || (S.ui.tab === 'home' && !wide()));
   if (kind === 't') {
     const t = taskById(id); if (!t || t.status === 'dropped') return out;
     out.r = t.status === 'done' ? { label: 'Reopen', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark done', tone: 'ok', icon: true, removes: onToday, run: () => finish(t) };
@@ -1585,11 +1620,12 @@ function swipeActions(kind, id) {
     return out;
   }
   const e = S.events.filter((x) => x.key === id)[0]; if (!e) return out;
-  const D = derive(), ts = (e.tasks || []).map((x) => D.byId[x]).filter(Boolean), cleared = !!S.hidden[id];
-  if (ts.length === 1 && !D.blocked(ts[0])) { const t = ts[0], done = D.closed(t); out.r = done ? { label: 'Reopen task', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark task done', tone: 'ok', icon: true, removes: !S.ui.open.offev, run: () => finish(t) }; }
+  // Home never shows hidden or done events, so there they always leave the list.
+  const D = derive(), ts = (e.tasks || []).map((x) => D.byId[x]).filter(Boolean), cleared = !!S.hidden[id], gone = !S.ui.open.offev || (S.ui.tab === 'home' && !wide());
+  if (ts.length === 1 && !D.blocked(ts[0])) { const t = ts[0], done = D.closed(t); out.r = done ? { label: 'Reopen task', tone: 'info', removes: false, run: () => finish(t) } : { label: 'Mark task done', tone: 'ok', icon: true, removes: gone, run: () => finish(t) }; }
   else if (ts.length > 1) { const op = !!S.ui.open['b:' + id]; out.r = { label: op ? 'Collapse tasks' : 'Show ' + ts.length + ' tasks', tone: 'info', removes: false, run: () => { S.ui.open['b:' + id] = !op; } }; }
   else out.r = { label: 'Details', tone: 'info', removes: false, run: () => Object.assign(S.ui, { ev: id, detail: '', picker: '' }) };
-  out.l = cleared ? { label: 'Back on today', tone: 'info', removes: false, run: () => clearEvent(id) } : { label: 'Hide from today', tone: 'mute', removes: !S.ui.open.offev, run: () => clearEvent(id) };
+  out.l = cleared ? { label: 'Back on today', tone: 'info', removes: false, run: () => clearEvent(id) } : { label: 'Hide from today', tone: 'mute', removes: gone, run: () => clearEvent(id) };
   return out;
 }
 const rowOf = (sid) => [].filter.call(document.querySelectorAll('.row[data-sw]'), (r) => r.dataset.sid === sid)[0];
@@ -1685,7 +1721,7 @@ function reopenSwipe() {
   panels(row, swipeActions(row.dataset.sw, row.dataset.sid)); row.classList.add('swiping', 'swopen'); setRowX(row, o.x);
   [].forEach.call(row.querySelectorAll('.swp button'), (b) => { b.tabIndex = 0; });
 }
-// ---- Reorder by long press. Hold a row in Due today, Core, Next up or Also fits (about half a second, without moving), then drag it up or down.
+// ---- Reorder by long press. Hold a row in Due today, Core, Next up, Also fits or anywhere on Home (about half a second, without moving), then drag it up or down.
 // The order is the owner's own for today: kept on this device, cleared with the date, and never written to the sheet or to the saved order.
 // A group or a task with waiting steps moves as one block with the rows under it. Finger, pen and mouse work alike; a move of more than a few pixels before the hold ends is a swipe or a scroll.
 const RO = { p: null, d: null, t: 0, until: 0, prev: null };
@@ -1693,10 +1729,13 @@ const ROHOLD = 450, ROSLOP = 8;
 function roBlocks(row) {
   const ro = row.dataset.ro, blocks = [];
   let cur = null;
+  // A label row between the blocks (Also fits on Home) stays out of the order but moves aside like one, so nothing overlaps it during the drag.
+  blocks.labs = [];
   [].forEach.call(row.parentElement.children, (el) => {
     const rid = el.dataset && el.dataset.rid;
     if (rid && el.dataset.ro === ro) { cur = { id: rid, els: [el] }; blocks.push(cur); }
-    else if (rid || el.classList.contains('rowlab')) cur = null;
+    else if (el.classList.contains('rowlab')) { cur = null; blocks.labs.push({ el: el, k: blocks.length }); }
+    else if (rid) cur = null;
     else if (cur) cur.els.push(el);
   });
   return blocks;
@@ -1711,6 +1750,7 @@ function roStart(y) {
   blocks.forEach((b) => { const a = b.els[0].getBoundingClientRect(), z = b.els[b.els.length - 1].getBoundingClientRect(); b.top = a.top + s0; b.h = z.bottom - a.top; });
   RO.d = { pid: p.id, sc: sc, s0: s0, y0: p.y0, y: y == null ? p.y0 : y, last: i0, blocks: blocks, i0: i0, n: i0, ro: p.row.dataset.ro, raf: 0 };
   blocks.forEach((b, i) => b.els.forEach((el) => { el.style.transition = i === i0 ? 'box-shadow .2s ease' : 'transform .26s cubic-bezier(.22,1,.36,1)'; if (i === i0) el.classList.add('lift'); }));
+  blocks.labs.forEach((l) => { l.el.style.transition = 'transform .26s cubic-bezier(.22,1,.36,1)'; });
   document.documentElement.classList.add('reordering');
   buzz();
   roLoop();
@@ -1729,6 +1769,7 @@ function roPlace(d) {
     const sh = j === d.i0 ? dy : d.i0 < n && j > d.i0 && j <= n ? -b.h : n < d.i0 && j >= n && j < d.i0 ? b.h : 0;
     o.els.forEach((el) => { el.style.transform = j === d.i0 ? 'translateY(' + sh + 'px) scale(1.02)' : sh ? 'translateY(' + sh + 'px)' : ''; });
   });
+  d.blocks.labs.forEach((l) => { const sh = d.i0 < l.k && n >= l.k ? -b.h : n < l.k && d.i0 >= l.k ? b.h : 0; l.el.style.transform = sh ? 'translateY(' + sh + 'px)' : ''; });
 }
 // While held near the top or bottom edge of the list, it scrolls, faster the closer the finger is to the edge.
 function roLoop() {
@@ -1756,6 +1797,7 @@ function roEnd(save_) {
   }
   const done = () => {
     d.blocks.forEach((o) => o.els.forEach((el) => { el.style.transition = ''; el.style.transform = ''; el.classList.remove('lift'); }));
+    d.blocks.labs.forEach((l) => { l.el.style.transition = ''; l.el.style.transform = ''; });
     document.documentElement.classList.remove('reordering');
     render();
   };
