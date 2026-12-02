@@ -126,6 +126,11 @@ h1,h2,h3,p{margin:0}
 .m1{flex:none;max-width:33%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}
 .m2:empty+.m1,.nom2 .m1{margin-left:auto;padding-left:12px}
 .gss .m1,.gss .m2 span{text-decoration:underline dashed}
+.row[data-rid]{-webkit-touch-callout:none}
+.row[data-rid] .ttl,.row[data-rid] .m1,.row[data-rid] .when{user-select:none;-webkit-user-select:none}
+html.reordering .card{overflow:visible}
+html.reordering,html.reordering *{user-select:none;-webkit-user-select:none;cursor:grabbing}
+.row.lift{z-index:3;background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.2);border-radius:10px}
 .row[data-sw]{touch-action:pan-y;transition:transform .18s ease;overflow:visible}
 html.dragging,html.dragging *{user-select:none;-webkit-user-select:none;cursor:grabbing}
 /* Swipe panels sit beside the row, a full row wide, so the action's colour fills everything the row uncovers. Its button rides the row's edge. */
@@ -330,7 +335,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.10.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.11.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -356,6 +361,11 @@ function freshHidden(h) {
   Object.keys(h || {}).forEach((k) => { if ((k.split('|')[1] || '') >= today) out[k] = true; });
   return out;
 }
+function freshOrder(o) {
+  const out = {}, d = new Date(), today = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  Object.keys(o || {}).forEach((k) => { if ((k.split('|')[1] || '') >= today && Array.isArray(o[k])) out[k] = o[k].map(String); });
+  return out;
+}
 function loadState() {
   let d = {}, c = {};
   try { d = JSON.parse(localStorage.getItem(STORE) || '{}') || {}; } catch (e) {}
@@ -365,7 +375,7 @@ function loadState() {
     tasks: d.tasks || [], routines: d.routines || [], rules: d.rules || [], words: d.words || [], events: d.events || [],
     settings: Object.assign({ stale: 14, prio: 2, history: 90 }, d.settings || {}),
     ctl: Object.assign({ place: '', laptop: true, dom: '', day: '' }, d.ctl || {}), day: Object.assign({ date: '', ticks: [], stamp: '', dirty: false }, d.day || {}),
-    dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
+    dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), order: freshOrder(d.order), evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
     conn: { url: c.url || '', key: c.key || '' }, busy: false, err: '', warn: [],
     ui: { tab: 'today', group: GROUPS[prefs.group] ? prefs.group : 'tier', filter: prefs.filter || {}, open: {}, detail: '', picker: '', adding: false, draft: '', draftDom: '', draftWh: '', draftKind: '',
       q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
@@ -378,7 +388,7 @@ keyEvents();
 function save() {
   if (parked) return;
   try {
-    localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden,
+    localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden, order: S.order,
       newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin } }));
   } catch (e) { S.err = 'This device could not save. Free some storage.'; }
 }
@@ -604,6 +614,13 @@ function eventsNow(D) {
   const endM = (e) => (e.end && minsOf(e.end) > minsOf(e.time) ? minsOf(e.end) : minsOf(e.time) + 60);
   return { under: timed.filter((e) => minsOf(e.time) <= nowM && nowM < endM(e)), next: timed.filter((e) => minsOf(e.time) > nowM)[0] || null };
 }
+// The owner's own order for today, kept on this device and cleared with the date. Ids it does not know keep their place after the ones it does.
+const orderKey = (ro) => ro + '|' + todayISO();
+function applyOrder(ro, items, idOf) {
+  const list = S.order[orderKey(ro)]; if (!list || !list.length) return items;
+  const at = {}; list.forEach((id, i) => { at[id] = i; });
+  return items.filter((x) => at[idOf(x)] != null).sort((a, b) => at[idOf(a)] - at[idOf(b)]).concat(items.filter((x) => at[idOf(x)] == null));
+}
 const posOf = (t) => { const v = String(t.pos == null ? '' : t.pos).trim(), x = Number(v); return v !== '' && isFinite(x) ? x : null; };
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function todayModel(D) {
@@ -626,7 +643,8 @@ function todayModel(D) {
   const ev = eventsNow(D), evLoc = ((ev.under.filter((e) => norm(e.loc))[0] || {}).loc || '').trim();
   const auto = evLoc ? 'out' : 'home', place = C.place || auto;
   const showCore = coreDay(D), core = showCore ? (S.settings.core || []) : [], anytime = showCore ? (S.settings.anytime || []) : [];
-  const nextI = core.map((s, i) => i).filter((i) => !ticked('c' + i))[0], outing = nextI != null && !!core[nextI].place;
+  const cOrd = applyOrder('core', core.map((s, i) => i), (i) => 'c' + i), aOrd = applyOrder('any', anytime.map((s, i) => i), (i) => 'a' + i);
+  const nextI = cOrd.filter((i) => !ticked('c' + i))[0], outing = nextI != null && !!core[nextI].place;
   const heading = (outing ? core[nextI].place : ((ev.under.filter((e) => norm(e.loc))[0] || ev.under[0] || ev.next || {}).loc || '')).trim(), hN = norm(heading);
   const isAt = (t, h) => norm(t.place) === h || norm(t.pair) === h;
   const fits = (t) => {
@@ -686,7 +704,8 @@ function todayModel(D) {
     return [{ kind: 'group', id: 'g:' + u.key, title: u.title, m1: u.kind, open: open }].concat(open ? u.members.reduce((acc, t) => acc.concat(taskRow(D, t, '', Object.assign({ kid: true }, o))), []) : []);
   };
   const pickedUnits = picked.map((t) => ({ task: t }));
-  const flat = (us) => us.reduce((acc, u) => acc.concat(unitRows(u)), []);
+  const uid = (u) => (u.task ? u.task.id : 'g:' + u.key);
+  const flat = (us, ro) => us.reduce((acc, u) => { const rs = unitRows(u); if (ro && rs[0]) { rs[0].ro = ro; rs[0].rid = uid(u); } return acc.concat(rs); }, []);
   const ids = {};
   timedTasks.concat(anyToday, picked, fit).forEach((t) => { ids[t.id] = true; });
   // Everything else: open tasks that do not fit, then the ones that wait for an earlier step.
@@ -697,10 +716,12 @@ function todayModel(D) {
   const also = [];
   if (D.buysOpen.length) also.push(linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy')));
   if (guessN) also.push(linkRow(pl(guessN, 'task has', 'tasks have') + ' guessed traits', 'review', go(w ? 'today' : 'view', { group: 'tier', filter: { guess: ['Guessed'] } })));
-  const tick = (id, title, m1, n) => ({ kind: 'tick', id: id, title: title, m1: m1, n: n, on: ticked(id) });
-  const cItems = core.map((x, i) => tick('c' + i, x.t, x.place, i + 1)), aItems = anytime.map((x, i) => tick('a' + i, x, '', 0));
+  const tick = (id, title, m1, n, ro) => ({ kind: 'tick', id: id, title: title, m1: m1, n: n, on: ticked(id), ro: ro, rid: id });
+  const cItems = cOrd.map((i, k) => tick('c' + i, core[i].t, core[i].place, k + 1, 'core')), aItems = aOrd.map((i) => tick('a' + i, anytime[i], '', 0, 'any'));
   const coreRows = cItems.concat(cItems.length && S.settings.divider ? [{ kind: 'label', title: S.settings.divider }] : [], aItems);
-  const dueRows = rowsOf(D, anyToday, 'tier', { chain: true, wrap: true, skip: skip });
+  const dueIds = {}, dueRows = rowsOf(D, applyOrder('due', anyToday, (t) => t.id), 'tier', { chain: true, wrap: true, skip: skip });
+  anyToday.forEach((t) => { dueIds[t.id] = true; });
+  dueRows.forEach((r) => { if (r.kind === 'task' && dueIds[r.id]) { r.ro = 'due'; r.rid = r.id; } });
   const doneN = cItems.concat(aItems).filter((c) => c.on).length, coreMin = !!S.ui.coreMin;
   // The plan proper: what is due, timed, picked or in Next up. A task outside it can be added to today with a swipe to the left.
   const plan = {};
@@ -709,8 +730,8 @@ function todayModel(D) {
     { title: 'Due today', count: String(dueRows.length), rows: dueRows },
     { title: 'Core', count: '', core: coreRows.length ? { open: !coreMin, n: doneN, m: coreRows.filter((r) => r.kind === 'tick').length } : null, rows: coreMin ? [] : coreRows },
     { title: 'Timeline', count: String(evs.length + timedTasks.length), rows: timeline },
-    { title: 'Next up', count: String(pickedUnits.length + top.length), rows: flat(pickedUnits.concat(top)) },
-    { title: 'Also fits', count: String(poolUnits.length), rows: flat(poolUnits) },
+    { title: 'Next up', count: String(pickedUnits.length + top.length), rows: flat(applyOrder('next', pickedUnits.concat(top), uid), 'next') },
+    { title: 'Also fits', count: String(poolUnits.length), rows: flat(applyOrder('fits', poolUnits, uid), 'fits') },
     { title: 'Everything else', count: String(elseN), rows: elseRows },
     { title: 'Also open', count: '', rows: also }]) };
 }
@@ -832,7 +853,7 @@ const ICON = {
 };
 const svg = (k, n) => '<svg aria-hidden="true" width="' + n + '" height="' + n + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + ICON[k] + '</svg>';
 function rowHtml(r, ed) {
-  const B = ed ? 'div' : 'button type="button"', E = ed ? 'div' : 'button';
+  const B = ed ? 'div' : 'button type="button"', E = ed ? 'div' : 'button', ro = r.rid ? ' data-ro="' + esc(r.ro) + '" data-rid="' + esc(r.rid) + '"' : '';
   const inner = (r.when ? '<span class="when' + (r.hot ? ' hot' : '') + '">' + esc(r.when) + '</span>' : '')
     + (ed ? '<input id="' + ed.id + '" class="rowin" type="text" data-i="' + ed.i + '" value="' + esc(r.title) + '" aria-label="Title" autocomplete="off">' : '<span class="ttl">' + esc(r.title) + '</span>')
     + (r.m2 ? '<span class="m2"><i></i><span>' + esc(r.m2) + ' ·&nbsp;</span></span>' : '') + '<span class="m1">' + esc(r.m1) + '</span>';
@@ -843,10 +864,10 @@ function rowHtml(r, ed) {
       + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '">' + (r.moreOpen ? 'Less' : '+' + r.more) + '</button>' : '')
       + '<button type="button" class="body" data-a="sel" data-id="' + esc(r.id) + '" tabindex="-1">' + inner + '</button></div>';
   }
-  if (r.kind === 'tick') return '<div class="' + cls + (r.on ? ' off' : '') + '"><button type="button" class="lead" data-a="tick" data-id="' + esc(r.id) + '" aria-pressed="' + r.on + '" aria-label="' + esc((r.on ? 'Reopen: ' : 'Mark done: ') + r.title) + '"><i class="ring ' + (r.on ? 'done' : '') + '">' + CHECK + '</i></button>'
+  if (r.kind === 'tick') return '<div class="' + cls + (r.on ? ' off' : '') + '"' + ro + '><button type="button" class="lead" data-a="tick" data-id="' + esc(r.id) + '" aria-pressed="' + r.on + '" aria-label="' + esc((r.on ? 'Reopen: ' : 'Mark done: ') + r.title) + '"><i class="ring ' + (r.on ? 'done' : '') + '">' + CHECK + '</i></button>'
     + '<div class="body">' + (r.n ? '<span class="when">' + r.n + '.</span>' : '') + '<span class="ttl">' + esc(r.title) + '</span>' + (r.m1 ? '<span class="m1">' + esc(r.m1) + '</span>' : '') + '</div></div>';
   if (r.kind === 'label') return '<div class="row rowlab"><div class="body"><span>' + esc(r.title) + '</span></div></div>';
-  if (r.kind === 'group') return '<div class="' + cls + '"><button type="button" class="lead chev' + (r.open ? ' open' : '') + '" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" aria-label="' + esc((r.open ? 'Collapse ' : 'Show ') + r.title) + '"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
+  if (r.kind === 'group') return '<div class="' + cls + '"' + ro + '><button type="button" class="lead chev' + (r.open ? ' open' : '') + '" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" aria-label="' + esc((r.open ? 'Collapse ' : 'Show ') + r.title) + '"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
     + '<button type="button" class="body" data-a="grp" data-id="' + esc(r.id) + '" aria-expanded="' + r.open + '" tabindex="-1">' + inner + '</button></div>';
   if (r.kind === 'event') {
     let lead = '<span class="lead"><i class="sq"></i></span>';
@@ -859,7 +880,7 @@ function rowHtml(r, ed) {
   if (r.kind === 'wait') return '<div class="' + cls + '">' + barHtml(r) + '<span class="lead"><i class="num">' + r.n + '</i></span><' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>' + (r.confirm ? '<button type="button" class="okb" data-a="confirm" data-id="' + esc(r.id) + '" aria-label="' + esc('Looks right: ' + r.title) + '">OK</button>' : '') + '</div>';
   const label = (r.dropped ? 'Restore: ' : r.done ? 'Reopen: ' : 'Mark done: ') + r.title;
   const sw = r.dropped ? '' : ' data-sw="t" data-sid="' + esc(r.id) + '"' + (!r.done ? ' data-swl="1"' : '');
-  return '<div class="' + cls + '"' + sw + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
+  return '<div class="' + cls + '"' + sw + ro + '>' + barHtml(r) + '<button type="button" class="lead" data-a="flip" data-id="' + esc(r.id) + '" aria-label="' + esc(label) + '"><i class="ring ' + (r.done ? 'done' : r.dropped ? 'drop' : r.ring) + '">' + CHECK + '</i></button>'
     + (r.more ? '<button type="button" class="more" data-a="chain" data-id="' + esc(r.id) + '" aria-label="' + esc((r.moreOpen ? 'Collapse ' : 'Show ') + pl(r.more, 'waiting step', 'waiting steps') + (r.chainName ? ' of ' + r.chainName : '')) + '">' + (r.moreOpen ? 'Less' : '+' + r.more) + '</button>' : '')
     + '<' + B + ' class="body" data-a="open" data-id="' + esc(r.id) + '">' + inner + '</' + E + '>'
     + (r.pin ? '<button type="button" class="pin" data-a="pin" data-id="' + esc(r.id) + '" aria-pressed="' + (r.pin === 'on') + '" aria-label="' + esc((r.pin === 'on' ? 'Picked for today: ' : 'Pick for today: ') + r.title) + '">' + PIN.replace('FILL', r.pin === 'on' ? 'currentColor' : 'none') + '</button>' : '')
@@ -1426,6 +1447,7 @@ const ACT = {
     const x = S.ui.toast, t = x && taskById(x.id); S.ui.toast = null;
     if (x && x.act === 'undo-bulk') { (x.prev || []).forEach((p) => { const cur = taskById(p.id); if (cur) { touch(cur, p); if (S.ui.selecting) S.ui.sel[p.id] = true; } }); return; }
     if (x && x.act === 'undo-clear') { delete S.hidden[x.id]; save(); return; }
+    if (x && x.act === 'undo-order') { if (RO.prev && RO.prev.key === x.id) { if (RO.prev.list) S.order[x.id] = RO.prev.list; else delete S.order[x.id]; save(); } return; }
     if (x && x.act === 'undo-off') { delete S.hidden[offKey(x.id)]; save(); return; }
     if (!t) return;
     if (x.act === 'undo-done') setStatus(t, 'open');
@@ -1442,6 +1464,7 @@ const ACT = {
   toastx() { S.ui.toast = null; }
 };
 document.addEventListener('click', (e) => {
+  if (Date.now() < RO.until) { RO.until = 0; e.preventDefault(); return; }
   if (Date.now() < SW.until && ((SW.row && SW.row.contains(e.target)) || SW.eat)) { SW.eat = false; e.preventDefault(); return; }
   SW.eat = false;
   const sb = e.target.closest('.swp [data-a="swact"]');
@@ -1662,6 +1685,105 @@ function reopenSwipe() {
   panels(row, swipeActions(row.dataset.sw, row.dataset.sid)); row.classList.add('swiping', 'swopen'); setRowX(row, o.x);
   [].forEach.call(row.querySelectorAll('.swp button'), (b) => { b.tabIndex = 0; });
 }
+// ---- Reorder by long press. Hold a row in Due today, Core, Next up or Also fits (about half a second, without moving), then drag it up or down.
+// The order is the owner's own for today: kept on this device, cleared with the date, and never written to the sheet or to the saved order.
+// A group or a task with waiting steps moves as one block with the rows under it. Finger, pen and mouse work alike; a move of more than a few pixels before the hold ends is a swipe or a scroll.
+const RO = { p: null, d: null, t: 0, until: 0, prev: null };
+const ROHOLD = 450, ROSLOP = 8;
+function roBlocks(row) {
+  const ro = row.dataset.ro, blocks = [];
+  let cur = null;
+  [].forEach.call(row.parentElement.children, (el) => {
+    const rid = el.dataset && el.dataset.rid;
+    if (rid && el.dataset.ro === ro) { cur = { id: rid, els: [el] }; blocks.push(cur); }
+    else if (rid || el.classList.contains('rowlab')) cur = null;
+    else if (cur) cur.els.push(el);
+  });
+  return blocks;
+}
+function roStart(y) {
+  const p = RO.p; RO.p = null; clearTimeout(RO.t);
+  if (!p || !document.contains(p.row) || SW.removing || SW.open || (SW.drag && SW.drag.on) || S.ui.selecting) return;
+  const sc = p.row.closest('.main') || document.scrollingElement, blocks = roBlocks(p.row), i0 = blocks.findIndex((b) => b.els[0] === p.row);
+  if (i0 < 0 || blocks.length < 2) return;
+  SW.drag = null;
+  const s0 = sc.scrollTop;
+  blocks.forEach((b) => { const a = b.els[0].getBoundingClientRect(), z = b.els[b.els.length - 1].getBoundingClientRect(); b.top = a.top + s0; b.h = z.bottom - a.top; });
+  RO.d = { pid: p.id, sc: sc, s0: s0, y0: p.y0, y: y == null ? p.y0 : y, last: i0, blocks: blocks, i0: i0, n: i0, ro: p.row.dataset.ro, raf: 0 };
+  blocks.forEach((b, i) => b.els.forEach((el) => { el.style.transition = i === i0 ? 'box-shadow .2s ease' : 'transform .26s cubic-bezier(.22,1,.36,1)'; if (i === i0) el.classList.add('lift'); }));
+  document.documentElement.classList.add('reordering');
+  buzz();
+  roLoop();
+}
+function roPlace(d) {
+  const b = d.blocks[d.i0], last = d.blocks[d.blocks.length - 1];
+  // Past the first or last slot the row follows the finger with resistance, as native lists do, and settles back on release.
+  const lo = d.blocks[0].top - b.top, hi = last.top + last.h - b.top - b.h, raw = d.y - d.y0 + d.sc.scrollTop - d.s0;
+  const dy = raw < lo ? lo + (raw - lo) * 0.25 : raw > hi ? hi + (raw - hi) * 0.25 : raw;
+  const mid = b.top + dy + b.h / 2;
+  let n = 0;
+  d.blocks.forEach((o, j) => { if (j !== d.i0 && o.top + o.h / 2 < mid) n++; });
+  if (n !== d.last) { d.last = n; buzz(); }
+  d.n = n; d.dy = dy;
+  d.blocks.forEach((o, j) => {
+    const sh = j === d.i0 ? dy : d.i0 < n && j > d.i0 && j <= n ? -b.h : n < d.i0 && j >= n && j < d.i0 ? b.h : 0;
+    o.els.forEach((el) => { el.style.transform = j === d.i0 ? 'translateY(' + sh + 'px) scale(1.02)' : sh ? 'translateY(' + sh + 'px)' : ''; });
+  });
+}
+// While held near the top or bottom edge of the list, it scrolls, faster the closer the finger is to the edge.
+function roLoop() {
+  const d = RO.d; if (!d) return;
+  if (!document.contains(d.blocks[d.i0].els[0])) { roEnd(false); return; }   // a redraw replaced the rows under the drag
+  const r = d.sc === document.scrollingElement ? { top: 0, bottom: innerHeight } : d.sc.getBoundingClientRect(), edge = 64;
+  const v = Math.abs(d.y - d.y0) <= ROSLOP ? 0 : d.y < r.top + edge ? -(1 - Math.max(0, d.y - r.top) / edge) : d.y > r.bottom - edge ? 1 - Math.max(0, r.bottom - d.y) / edge : 0;
+  if (v) d.sc.scrollTop += Math.round(v * 14);
+  roPlace(d);
+  d.raf = requestAnimationFrame(roLoop);
+}
+function roEnd(save_) {
+  const d = RO.d; if (!d) return;
+  RO.d = null; cancelAnimationFrame(d.raf); RO.until = Date.now() + 400;
+  roPlace(d);
+  const b = d.blocks[d.i0], moved = save_ && d.n !== d.i0, t = d.blocks[d.n];
+  const to = moved ? (d.n > d.i0 ? t.top + t.h - b.h : t.top) - b.top : 0;
+  b.els.forEach((el) => { el.style.transition = 'transform .24s cubic-bezier(.22,1,.36,1), box-shadow .2s ease'; el.style.transform = to ? 'translateY(' + to + 'px)' : ''; });
+  // The order is kept at the drop, so a redraw during the settle already draws the new order.
+  if (moved) {
+    const ids = d.blocks.map((o) => o.id), key = orderKey(d.ro), title = (b.els[0].querySelector('.ttl') || {}).textContent || '';
+    ids.splice(d.n, 0, ids.splice(d.i0, 1)[0]);
+    RO.prev = { key: key, list: S.order[key] };
+    S.order[key] = ids; save(); toast('Moved: ' + short(title), 'undo-order', key);
+  }
+  const done = () => {
+    d.blocks.forEach((o) => o.els.forEach((el) => { el.style.transition = ''; el.style.transform = ''; el.classList.remove('lift'); }));
+    document.documentElement.classList.remove('reordering');
+    render();
+  };
+  setTimeout(done, RM.matches ? 0 : 250);
+}
+document.addEventListener('pointerdown', (e) => {
+  clearTimeout(RO.t); RO.p = null;
+  const row = e.target.closest && e.target.closest('.row[data-rid]');
+  if (!row || RO.d || S.ui.selecting || SW.open || SW.removing || e.target.closest('.swp') || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  RO.p = { row: row, id: e.pointerId, x0: e.clientX, y0: e.clientY, mouse: e.pointerType === 'mouse' };
+  RO.t = setTimeout(roStart, ROHOLD);
+}, true);
+document.addEventListener('pointermove', (e) => {
+  if (RO.d && e.pointerId === RO.d.pid) { RO.d.y = e.clientY; e.preventDefault(); return; }
+  const p = RO.p; if (!p || e.pointerId !== p.id) return;
+  const dx = Math.abs(e.clientX - p.x0), dy = Math.abs(e.clientY - p.y0);
+  // With a mouse the wheel does the scrolling, so a mostly vertical drag lifts the row at once; a sideways one is the swipe.
+  if (p.mouse && dy > ROSLOP && dy > 1.5 * dx) { e.preventDefault(); roStart(e.clientY); return; }
+  if (dx > ROSLOP || dy > ROSLOP) { clearTimeout(RO.t); RO.p = null; }
+}, true);
+['pointerup', 'pointercancel'].forEach((n) => document.addEventListener(n, (e) => {
+  clearTimeout(RO.t);
+  if (RO.d && e.pointerId === RO.d.pid) roEnd(n === 'pointerup');
+  else if (RO.p && e.pointerId === RO.p.id) RO.p = null;
+}, true));
+document.addEventListener('touchmove', (e) => { if (RO.d && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', (e) => { if (RO.p || RO.d) e.preventDefault(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && RO.d) roEnd(false); });
 let dragSplit = null;
 const setSplit = (el, pct) => { S.ui.split = Math.round(Math.max(25, Math.min(75, pct)) * 10) / 10; el.previousElementSibling.style.flex = '0 1 ' + S.ui.split + '%'; };
 document.addEventListener('pointerdown', (e) => { const s = e.target.closest && e.target.closest('.split'); if (!s) return; e.preventDefault(); dragSplit = s; document.body.style.userSelect = 'none'; });

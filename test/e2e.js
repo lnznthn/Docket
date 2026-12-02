@@ -807,6 +807,38 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
       dd = await dump();
       ok((dd.Tasks.find((r) => r[1] === 'Task V alpha') || [])[2] === 'Done', 'dragging a task to the right with the mouse ticks it in the sheet');
       ok(await w.evaluate(() => !document.documentElement.classList.contains('dragging') && !String(getSelection())), 'a mouse drag selects no text and leaves no drag state');
+      // long-press reorder: hold a row, drag it below the next one; the order is kept for the day on the device and nothing goes to the sheet
+      {
+        await w.evaluate(() => { S.tasks.forEach((t) => { delete S.dirty[t.id]; }); S.dirty = {}; save(); });
+        const heads = () => w.evaluate(() => { const o = {}; document.querySelectorAll('.row[data-rid]').forEach((r) => { (o[r.dataset.ro] = o[r.dataset.ro] || []).push(r.dataset.rid); }); return o; });
+        const before = await heads(), ro = Object.keys(before).find((k) => before[k].length >= 2);
+        ok(!!ro, 'Today has a list with two rows to reorder');
+        if (ro) {
+          const [a, b2] = before[ro], rowBox = async (id) => w.locator('.row[data-rid="' + id + '"]').first().boundingBox();
+          const drop = async (id, below, hold) => {
+            const r1 = await rowBox(id), r2 = await rowBox(below), x = r1.x + 80, y = r1.y + r1.height / 2;
+            await w.mouse.move(x, y); await w.mouse.down();
+            if (hold) { await w.waitForTimeout(700); ok(await w.evaluate(() => document.documentElement.classList.contains('reordering') && !!document.querySelector('.row.lift')), 'holding a row lifts it'); }
+            await w.mouse.move(x, r2.y + r2.height * 0.8, { steps: 10 });
+            ok(await w.evaluate(() => !!document.querySelector('.row.lift')), 'a row being dragged is lifted');
+            await w.mouse.up(); await w.waitForTimeout(600);
+          };
+          // with a mouse a vertical drag moves the row at once, with no hold
+          await drop(a, b2, false);
+          const after = await heads();
+          ok(after[ro].indexOf(a) === 1 && after[ro][0] === b2, 'dragging a row down past the next one with the mouse swaps them');
+          ok(await w.evaluate(() => !document.documentElement.classList.contains('reordering') && !document.querySelector('.row.lift') && !document.querySelector('.row[style*="transform"]')), 'the drag leaves no state or offsets behind');
+          ok(await w.evaluate(() => Object.keys(S.dirty).length === 0 && !S.day.dirty), 'a reorder is not an edit and goes nowhere near the sheet');
+          ok((await w.locator('.toast span').textContent()).startsWith('Moved: '), 'a reorder offers Undo');
+          await w.reload(); await w.waitForTimeout(800);
+          ok((await heads())[ro].slice(0, 2).join() === [b2, a].join(), 'the order holds after a reload');
+          // a press and hold lifts it too, and the order can be put back
+          await drop(b2, a, true);
+          ok((await heads())[ro].slice(0, 2).join() === [a, b2].join(), 'a held row can be dragged as well');
+          await w.evaluate(() => { document.querySelector('.toast button, [data-a="toast"]'); });
+          await w.evaluate(() => { const k = Object.keys(S.order)[0]; const o = {}; o[k.split('|')[0] + '|2000-01-01'] = ['x']; o[k] = S.order[k]; return freshOrder(o); }).then((f) => ok(Object.keys(f).length === 1, 'an order from an earlier day is dropped'));
+        }
+      }
       await cw.close();
     }
     await ctx.close();
