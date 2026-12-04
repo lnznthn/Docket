@@ -116,6 +116,7 @@ h1,h2,h3,p{margin:0}
 .body{flex:1;min-width:0;min-height:44px;padding:4px 0;border:0;background:none;display:flex;align-items:center;text-align:left}
 .when{flex:none;margin-right:8px;font-size:12px;font-weight:600;color:var(--mut)}
 .when.hot{color:var(--hot)}
+.bag{flex:none;display:inline-flex;margin-right:6px;color:var(--mut)}
 .ttl{flex:0 1 auto;min-width:0;font-size:14px;line-height:18px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .wrap .ttl{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .off .ttl{color:var(--mut);text-decoration:line-through}
@@ -335,7 +336,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.13.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.14.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -378,7 +379,7 @@ function loadState() {
     dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), order: freshOrder(d.order), orderAt: { date: (d.orderAt && d.orderAt.date) || '', lists: Object.assign({}, d.orderAt && d.orderAt.lists) }, evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
     conn: { url: c.url || '', key: c.key || '' }, busy: false, err: '', warn: [],
     ui: { tab: 'today', group: GROUPS[prefs.group] ? prefs.group : 'tier', filter: prefs.filter || {}, open: {}, detail: '', picker: '', adding: false, draft: '', draftDom: '', draftWh: '', draftKind: '',
-      q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
+      q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', buySeg: 'buy', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
   };
 }
 const GROUPS = { tier: ['Prio', 'Active', 'Archived'], domain: ['Work', 'Personal', 'Admin'], where: ['Out', 'Home', 'Desk', 'Phone'] };
@@ -396,7 +397,7 @@ function taskById(id) { for (let i = 0; i < S.tasks.length; i++) if (S.tasks[i].
 function touch(t, patch) { Object.assign(t, patch, { updated: new Date().toISOString() }); S.dirty[t.id] = true; save(); queueSync(); }
 function newTask(fields) {
   const now = new Date().toISOString();
-  const t = Object.assign({ id: newId(), t: '', status: 'open', tier: 'Active', dom: 'Personal', wh: 'Phone', place: '', buy: false, label: '', chain: '', after: '', date: '', time: '', cal: false, dur: 60,
+  const t = Object.assign({ id: newId(), t: '', status: 'open', tier: 'Active', dom: 'Personal', wh: 'Phone', place: '', buy: false, wish: false, label: '', chain: '', after: '', date: '', time: '', cal: false, dur: 60,
     eventId: '', remId: '', notes: '', guessed: false, src: 'app', routine: '', created: now, updated: now, doneAt: '' }, fields);
   S.tasks.push(t); S.dirty[t.id] = true;
   return t;
@@ -465,11 +466,30 @@ function derive() {
   });
   const heads = S.tasks.filter((t) => !t.buy && !closed(t) && !blocked(t));
   const waiting = S.tasks.filter((t) => !t.buy && !closed(t) && blocked(t));
-  const buys = S.tasks.filter((t) => t.buy);
-  return { today, tomorrow, limit, byId, closed, parentOf, ancestors, blockerOf, blocked, allAfter, chainAfter, depth, rootOf, X, heads, waiting, buys, buysOpen: buys.filter((t) => !closed(t)) };
+  const buys = S.tasks.filter((t) => t.buy), buysOpen = buys.filter((t) => !closed(t));
+  // Only the Buy list is planned: wish and archived Buy items stay on the Buy tab unless picked for today.
+  return { today, tomorrow, limit, byId, closed, parentOf, ancestors, blockerOf, blocked, allAfter, chainAfter, depth, rootOf, X, heads, waiting, buys, buysOpen, buysLive: buysOpen.filter((t) => buyList(t) === 'buy') };
 }
 const placeStr = (t) => String(t.place || '').trim();
 const placeOf = (t) => (t.wh === 'Phone' ? 'Order online' : (placeStr(t) || 'Shop not set'));
+// A Buy item sits on one of three lists: the Buy list (Prio or Active, planned like any task), the wish list (saved up for, never planned) and Archived.
+const buyList = (t) => (t.wish ? 'wish' : t.tier === 'Archived' ? 'arch' : 'buy');
+const LISTS = { buy: 'To buy', wish: 'Wish list', arch: 'Archived' };
+// The wish list needs sheet script 1.14.0; an older one would turn a wish back into a plain Buy item.
+const wishOk = () => !S.backend || backMinor() >= 14;
+const listOf = (t) => (t.wish ? 'wish' : t.tier === 'Prio' ? 'Prio' : t.tier === 'Archived' ? 'arch' : 'buy');
+const LISTNAME = { Prio: 'Prio', buy: 'To buy', wish: 'Wish list', arch: 'Archived' };
+const buyWhere = (wh) => (wh === 'Home' ? 'Out' : wh === 'Desk' ? 'Phone' : wh);
+function setList(t, v) {
+  if (v === 'wish') { if (wishOk()) touch(t, { wish: true }); return; }
+  touch(t, { wish: false, tier: v === 'Prio' ? 'Prio' : v === 'arch' ? 'Archived' : 'Active' });
+}
+function setKind(t, v) {
+  if (v === 'task' ? !t.buy : t.buy && !!t.wish === (v === 'wish')) return;
+  if (v === 'task') touch(t, { buy: false, wish: false });
+  else touch(t, { buy: true, wish: v === 'wish' && wishOk(), wh: buyWhere(t.wh) });
+  learn(t, 'Buy', v === 'task' ? 'No' : 'Yes');
+}
 const isTimed = (D, t) => t.date === D.today && !!t.time;
 const dayWord = (D, d) => (d < D.today ? 'overdue' : d === D.today ? 'today' : d === D.tomorrow ? 'tomorrow' : fmtDay(d));
 
@@ -487,9 +507,11 @@ function whenOf(D, t, own) {
 function traitsOf(D, t, hide) {
   const rest = [], et = D.X[t.id].etier, showTier = hide !== 'tier' && et !== 'Active' && !D.closed(t);
   if (t.buy) {
-    if (showTier) rest.push(et);
-    if (hide === 'buy') { if (t.label) rest.push(t.label); return { first: t.dom, rest: rest }; }
-    if (hide !== 'buysec') rest.push('Buy');
+    const L = buyList(t);
+    // On the Buy tab the list is the page itself, so only Prio is named.
+    if (hide === 'buy') { if (L === 'buy' && et === 'Prio' && !D.closed(t)) rest.push('Prio'); if (t.label) rest.push(t.label); return { first: t.dom, rest: rest }; }
+    if (showTier && L !== 'wish') rest.push(et);
+    if (hide !== 'buysec') rest.push(L === 'wish' ? 'Wish list' : 'Buy');
     if (t.label) rest.push(t.label);
     rest.push(t.dom);
     return { first: placeOf(t), rest: rest };
@@ -517,7 +539,7 @@ function taskRow(D, t, hide, o) {
   const open = !!S.ui.open[t.id];
   const row = { kind: 'task', c: colorOf(t), id: t.id, title: t.t, when: when, hot: /overdue/i.test(when), m1: tr.first + (t.guessed && !off ? ' ?' : ''), m2: tr.rest.join(' · '), guessed: !!t.guessed && !off,
     done: t.status === 'done', dropped: t.status === 'dropped', ring: x.etier === 'Prio' ? 'prio' : x.etier === 'Archived' ? 'arch' : '', wrap: !!o.wrap, more: waitingRows.length, moreOpen: open,
-    chainName: t.chain, confirm: !!o.confirm && !!t.guessed && !off };
+    chainName: t.chain, confirm: !!o.confirm && !!t.guessed && !off, bag: !!t.buy && hide !== 'buy' };
   if (o.pin) row.pin = t.pick === D.today ? 'on' : 'off';
   if (o.kid) row.kid = true;
   if (!(open && waitingRows.length)) return [row];
@@ -535,7 +557,7 @@ const sec = (D, title, ts, hide, o) => ({ title: title, count: String(ts.length)
 const nonEmpty = (xs) => xs.filter((s) => s.rows.length > 0 || s.core);
 const dueKey = (D, t) => (D.X[t.id].due || '9999') + ' ' + (t.time || '99');
 const byDue = (D) => (a, b) => (dueKey(D, a) < dueKey(D, b) ? -1 : dueKey(D, a) > dueKey(D, b) ? 1 : 0);
-function go(tab, extra) { return () => { Object.assign(S.ui, { tab: tab, detail: '', ev: '', picker: '', filterOpen: false, toast: null, buyFocus: '' }, extra || {}); save(); render(); }; }
+function go(tab, extra) { return () => { Object.assign(S.ui, { tab: tab, detail: '', ev: '', picker: '', filterOpen: false, toast: null, buyFocus: '', buySeg: 'buy' }, extra || {}); save(); render(); }; }
 
 const eventRow = (e) => ({ kind: 'event', c: e.color || '', id: e.key, title: e.t, when: e.time ? fmtTime(e.time) : 'All day', m1: e.cal || 'Calendar', m2: '', wrap: true });
 // An event can stand for tasks (a "Docket:" line in its description lists their IDs); it is one more view of them, and the tasks keep their own rows.
@@ -567,7 +589,7 @@ function rangeModel(D) {
   const r = RANGES[S.ui.range], ids = {}, sections = [], due = (t) => D.X[t.id].due;
   for (let i = 0; i < r[1]; i++) {
     const d = addDays(D.today, r[2] + i), isToday = d === D.today;
-    const tasks = D.heads.concat(D.buysOpen.filter((t) => !!t.date)).filter((t) => (isToday ? !!due(t) && due(t) <= d : due(t) === d)).concat(D.waiting.filter((t) => t.date === d));
+    const tasks = D.heads.concat(D.buysLive.filter((t) => !!t.date)).filter((t) => (isToday ? !!due(t) && due(t) <= d : due(t) === d)).concat(D.waiting.filter((t) => t.date === d));
     const items = S.events.filter((e) => e.date === d).map((e) => ({ k: e.time || '', rows: eventRows(D, e) })).concat(tasks.map((t) => {
       ids[t.id] = true;
       const timed = t.date === d && !!t.time, rows = D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { wrap: true });
@@ -654,7 +676,7 @@ function homeOrder(units) {
 const posOf = (t) => { const v = String(t.pos == null ? '' : t.pos).trim(), x = Number(v); return v !== '' && isFinite(x) ? x : null; };
 const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function todayModel(D) {
-  const X = D.X, C = S.ctl, today = D.today, pool0 = D.heads.concat(D.buysOpen.filter((t) => !!t.date || t.tier === 'Prio'));
+  const X = D.X, C = S.ctl, today = D.today, pool0 = D.heads.concat(D.buysLive.filter((t) => !!t.date || t.tier === 'Prio'));
   if (C.place && C.day !== today) C.place = '';
   // Fixed events: today's events and timed tasks, as the timeline always showed them.
   const isOff = (t) => !!S.hidden[offKey(t.id)];
@@ -708,8 +730,9 @@ function todayModel(D) {
   const cmpU = (a, b) => { const ca = cls(a.best), cb = cls(b.best); return (ca - cb) || (ca === 1 && a.best.soft !== b.best.soft ? cmpStr(a.best.soft, b.best.soft) : 0) || (a.tier - b.tier) || base(a.best, b.best); };
   const cmp = (a, b) => cmpU(keyOf(a), keyOf(b));
   // A task put off today (a swipe to the left) waits under Everything else, marked, until tomorrow or until it is put back.
-  const cand = D.heads.concat(D.buysOpen).filter((t) => !here[t.id] && !isOff(t)), picked = cand.filter((t) => t.pick === today).sort(cmp);
-  const offs = D.heads.concat(D.buysOpen).filter(isOff);
+  const buysToday = D.buysOpen.filter((t) => buyList(t) === 'buy' || t.pick === today);
+  const cand = D.heads.concat(buysToday).filter((t) => !here[t.id] && !isOff(t)), picked = cand.filter((t) => t.pick === today).sort(cmp);
+  const offs = D.heads.concat(buysToday).filter(isOff);
   const rest = cand.filter((t) => t.pick !== today), fit = rest.filter(fits), notFit = rest.filter((t) => !fits(t)).concat(offs);
   // Groups are made before the top section is cut: a Label first, then Out tasks of one Place. New and picked tasks stay single.
   // A New task that is not shown as Prio never enters the top section and leads the pool; a Prio task is always eligible.
@@ -743,9 +766,9 @@ function todayModel(D) {
   const wait = D.waiting.filter((t) => !skip[t.id]), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
   const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'collapse' : 'show', () => { S.ui.open.else = !elseOpen; S.ui.autoElse = false; if (elseOpen && notFit.concat(wait).some((t) => t.id === S.ui.detail)) S.ui.detail = ''; render(); })]
     .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).map((r) => (S.hidden[offKey(r.id)] ? Object.assign(r, { m2: 'Not today' + (r.m2 ? ' · ' + r.m2 : ''), off2: true }) : r)).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
-  const guessN = D.heads.concat(D.waiting, D.buysOpen).filter((t) => t.guessed).length;
+  const guessN = D.heads.concat(D.waiting, D.buysLive).filter((t) => t.guessed).length;
   const also = [];
-  if (D.buysOpen.length) also.push(linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy')));
+  if (D.buysLive.length) also.push(linkRow(pl(D.buysLive.length, 'item to buy', 'items to buy'), 'open Buy', go('buy')));
   if (guessN) also.push(linkRow(pl(guessN, 'task has', 'tasks have') + ' guessed traits', 'review', go('all', { group: 'tier', filter: { guess: ['Guessed'] }, q: '' })));
   // A core item put off today (a swipe to the left) leaves the Core and Home; one row at the Core's end shows such items again.
   const showOffC = !!S.ui.open.offcore, offCN = cOrd.filter((i) => cHid('c' + i)).length + aOrd.filter((i) => cHid('a' + i)).length;
@@ -818,8 +841,8 @@ function viewModel(D, q) {
     const items = ts.map((t) => ({ np: placeStr(t) ? 0 : 1, k: placeStr(t), o: 0, rows: taskRow(D, t, 'wh', o) }));
     if (!any('dom') && !any('tier') && !listAll) {
       const shops = [];
-      D.buysOpen.filter((b) => b.wh === 'Out').forEach((b) => { const p = placeOf(b); if (shops.indexOf(p) < 0) shops.push(p); });
-      shops.forEach((p) => { items.push({ np: p === 'Shop not set' ? 1 : 0, k: p, o: 2, rows: [linkRow(p + ' · ' + D.buysOpen.filter((b) => b.wh === 'Out' && placeOf(b) === p).length + ' to buy', 'open Buy', go('buy', { buyFocus: p }))] }); });
+      D.buysLive.filter((b) => b.wh === 'Out').forEach((b) => { const p = placeOf(b); if (shops.indexOf(p) < 0) shops.push(p); });
+      shops.forEach((p) => { items.push({ np: p === 'Shop not set' ? 1 : 0, k: p, o: 2, rows: [linkRow(p + ' · ' + D.buysLive.filter((b) => b.wh === 'Out' && placeOf(b) === p).length + ' to buy', 'open Buy', go('buy', { buyFocus: p }))] }); });
     }
     items.sort((a, b) => (a.np - b.np) || a.k.localeCompare(b.k) || (a.o - b.o));
     return { title: TITLES[g], count: count, rows: items.reduce((acc, it) => acc.concat(it.rows), []).concat(fold, laterRows) };
@@ -837,7 +860,9 @@ function allModel(D) {
   const q = norm(S.ui.q), V = viewModel(D, q);
   const done = S.tasks.filter((t) => t.status === 'done' && (q || !t.buy) && V.closedOk(t)), dropped = S.tasks.filter((t) => t.status === 'dropped' && (q || !t.buy) && V.closedOk(t));
   const recent = (a, b) => ((a.doneAt || a.updated) > (b.doneAt || b.updated) ? -1 : 1);
-  const open = V.sections.concat(!q && !V.guessMode && D.buysOpen.length ? [{ title: 'Buy', count: '', rows: [linkRow(pl(D.buysOpen.length, 'item to buy', 'items to buy'), 'open Buy', go('buy'))] }] : []);
+  const bl = (k) => D.buysOpen.filter((t) => buyList(t) === k).length;
+  const buyLinks = ['buy', 'wish', 'arch'].filter((k) => bl(k)).map((k) => linkRow(k === 'buy' ? pl(bl(k), 'item to buy', 'items to buy') : LISTS[k] + ' · ' + bl(k), 'open', go('buy', { buySeg: k })));
+  const open = V.sections.concat(!q && !V.guessMode && buyLinks.length ? [{ title: 'Buy', count: '', rows: buyLinks }] : []);
   const closedSecs = nonEmpty([sec(D, 'Done', done.sort(recent), '', {}), sec(D, 'Dropped', dropped.sort(recent), '', {})]), none = open.length + closedSecs.length === 0;
   const emptyText = q ? (none ? 'Nothing matches this search.' : V.openEmpty && V.fCount ? 'No open task matches these filters.' : '')
     : !V.openEmpty ? '' : D.heads.length ? 'No open task matches these filters.' : none ? 'Nothing here yet. Tap + to add a task.' : 'Nothing is open. Tap + to add a task.';
@@ -845,15 +870,18 @@ function allModel(D) {
     sub: V.fWords.length ? V.shown + ' of ' + D.heads.length + ' open · ' + V.fWords.join(', ') : D.heads.length + ' open · ' + D.waiting.length + ' waiting · ' + S.tasks.filter((t) => t.status === 'done' && !t.buy).length + ' done' };
 }
 function buyModel(D) {
-  const live = D.buys.filter((t) => t.status !== 'dropped');
+  const seg = LISTS[S.ui.buySeg] && (S.ui.buySeg !== 'wish' || wishOk()) ? S.ui.buySeg : 'buy';
+  const n = (k) => D.buysOpen.filter((t) => buyList(t) === k).length;
+  const live = D.buys.filter((t) => t.status !== 'dropped' && buyList(t) === seg);
   const places = (S.ui.buyFocus ? [S.ui.buyFocus] : []).concat(live.some((t) => placeOf(t) === 'Shop not set') ? ['Shop not set'] : [], ['Order online']);
   live.forEach((t) => { const p = placeOf(t); if (places.indexOf(p) < 0) places.push(p); });
   const uniq = places.filter((p, i) => places.indexOf(p) === i);
   // A ticked item stays in place, struck through, for the rest of the day it was bought.
   const shown = (t) => t.status === 'open' || String(t.doneAt || '').slice(0, 10) >= new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const sections = nonEmpty(uniq.map((p) => { const list = live.filter((t) => placeOf(t) === p && shown(t)); return { title: p, count: list.filter((t) => t.status === 'open').length + ' left', rows: rowsOf(D, list, 'buy', {}) }; })
-    .concat([sec(D, 'Dropped', D.buys.filter((t) => t.status === 'dropped'), 'buy', {})]));
-  return { sections: sections, sub: pl(D.buysOpen.length, 'item left', 'items left'), empty: sections.length === 0 };
+    .concat(seg === 'arch' ? [sec(D, 'Dropped', D.buys.filter((t) => t.status === 'dropped'), 'buy', {})] : []));
+  const sub = seg === 'buy' ? pl(n('buy'), 'item left', 'items left') : seg === 'wish' ? pl(n('wish'), 'item', 'items') + ' on the wish list' : pl(n('arch'), 'item', 'items') + ' archived';
+  return { seg: seg, n: n, sections: sections, sub: sub, empty: sections.length === 0 };
 }
 
 /* ---------- routines ---------- */
@@ -891,6 +919,7 @@ function skipRoutine(r) {
 const CHECK = '<svg aria-hidden="true" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5"/></svg>';
 const PIN = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="FILL" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3v1H7v-1l3-3-1-6z"/><path d="M12 14v6"/></svg>';
 const XICON = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const BAG = '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>';
 const PLUS = '<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const ICON = {
   today: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
@@ -906,6 +935,7 @@ const svg = (k, n) => '<svg aria-hidden="true" width="' + n + '" height="' + n +
 function rowHtml(r, ed) {
   const B = ed ? 'div' : 'button type="button"', E = ed ? 'div' : 'button', ro = r.rid ? ' data-ro="' + esc(r.ro) + '" data-rid="' + esc(r.rid) + '"' + (r.rofits ? ' data-rofits="1"' : '') : r.fix ? ' data-rofix="1"' : '';
   const inner = (r.when ? '<span class="when' + (r.hot ? ' hot' : '') + '">' + esc(r.when) + '</span>' : '')
+    + (r.bag ? '<i class="bag" role="img" aria-label="Buy item">' + BAG + '</i>' : '')
     + (ed ? '<input id="' + ed.id + '" class="rowin" type="text" data-i="' + ed.i + '" value="' + esc(r.title) + '" aria-label="Title" autocomplete="off">' : '<span class="ttl">' + esc(r.title) + '</span>')
     + (r.m2 ? '<span class="m2"><i></i><span>' + esc(r.m2) + ' ·&nbsp;</span></span>' : '') + '<span class="m1">' + esc(r.m1) + '</span>';
   const cls = 'row' + (r.kind === 'wait' ? ' wait' : '') + (r.wrap ? ' wrap' : '') + (r.done || r.dropped ? ' off' : '') + (r.guessed ? ' gss' : '') + (r.kid ? ' kid' : '') + (r.m2 ? '' : ' nom2');
@@ -992,14 +1022,15 @@ function bulkHtml() {
   const same = (list) => list.map((v) => [v, v]);
   return '<div class="bulk" role="toolbar" aria-label="Actions for the selected tasks"><div class="bl"><b>' + (n ? pl(n, 'task', 'tasks') + ' selected' : 'Tick the tasks to change') + '</b>'
     + '<button type="button" class="mini" data-a="bulk" data-k="done"' + dis + '>Done</button><button type="button" class="mini" data-a="bulk" data-k="drop"' + dis + '>Drop</button><button type="button" class="mini" data-a="selmode">Close</button></div>'
-    + '<div class="bl">' + menu('tier', 'Tier', same(TIERS)) + menu('dom', 'Domain', same(DOMAINS)) + menu('wh', 'Where', same(WHERES)) + menu('date', 'Date', [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['none', 'No date']]) + '</div></div>';
+    + '<div class="bl">' + menu('kind', 'Kind', [['task', 'Task'], ['buy', 'Buy item']].concat(wishOk() ? [['wish', 'Wish list']] : [])) + menu('tier', 'Tier', same(TIERS)) + menu('dom', 'Domain', same(DOMAINS)) + menu('wh', 'Where', same(WHERES)) + menu('date', 'Date', [['today', 'Today'], ['tomorrow', 'Tomorrow'], ['none', 'No date']]) + '</div></div>';
 }
 /** One change applied to every selected task. The message offers Undo, which puts each task back exactly as it was. */
 function bulkApply(k, v) {
   const ts = Object.keys(S.ui.sel).map(taskById).filter(Boolean), prev = [], today = todayISO();
   ts.forEach((t) => {
     const was = Object.assign({}, t);
-    if (k === 'tier') touch(t, { tier: v });
+    if (k === 'tier') touch(t, { tier: v, wish: false });
+    else if (k === 'kind') { if (v === 'task' ? !t.buy : t.buy && !!t.wish === (v === 'wish')) return; setKind(t, v); }
     else if (k === 'dom') touch(t, { dom: v, guessed: false });
     else if (k === 'wh') { if (t.buy && v !== 'Phone' && v !== 'Out') return; touch(t, { wh: v, guessed: false }); }
     else if (k === 'date') touch(t, v === 'none' ? { date: '', time: '', cal: false } : { date: v === 'today' ? today : addDays(today, 1) });
@@ -1009,7 +1040,7 @@ function bulkApply(k, v) {
     prev.push(was);
   });
   if (!prev.length) return;
-  const what = { tier: 'Tier: ' + v, dom: 'Domain: ' + v, wh: 'Where: ' + v, date: 'Date: ' + ({ today: 'today', tomorrow: 'tomorrow', none: 'none' }[v] || v), done: 'Done', drop: 'Dropped' }[k];
+  const what = { kind: 'Kind: ' + ({ task: 'Task', buy: 'Buy item', wish: 'Wish list' }[v] || v), tier: 'Tier: ' + v, dom: 'Domain: ' + v, wh: 'Where: ' + v, date: 'Date: ' + ({ today: 'today', tomorrow: 'tomorrow', none: 'none' }[v] || v), done: 'Done', drop: 'Dropped' }[k];
   toast(what + ' · ' + pl(prev.length, 'task', 'tasks'), 'undo-bulk', '', { prev: prev });
   if (k === 'done' || k === 'drop') S.ui.sel = {};
 }
@@ -1049,7 +1080,10 @@ function mainHtml(D) {
   }
   if (tab === 'buy') {
     const B = buyModel(D), half = Math.ceil(B.sections.length / 2);
-    const body = B.empty ? emptyHtml('Nothing to buy. Tap + and start a title with "buy".') : w ? '<div class="cols"><div class="col">' + secsHtml(B.sections.slice(0, half)) + '</div><div class="col">' + secsHtml(B.sections.slice(half)) + '</div>' + detailCol(D) + '</div>' : '<div class="col">' + secsHtml(B.sections) + '</div>';
+    const seg = (k) => '<button type="button" class="' + (B.seg === k ? 'on' : '') + '" data-a="bseg" data-v="' + k + '" aria-pressed="' + (B.seg === k) + '">' + LISTS[k] + (B.n(k) ? ' · ' + B.n(k) : '') + '</button>';
+    const ctl = '<div class="ctl"><div class="segs" role="group" aria-label="Which list">' + ['buy', 'wish', 'arch'].filter((k) => k !== 'wish' || wishOk()).map(seg).join('') + '</div></div>';
+    const EMPTY = { buy: 'Nothing to buy. Tap + and start a title with "buy".', wish: 'The wish list is empty. Move a Buy item here from its details, or tap + while this list is open.', arch: 'No archived Buy items.' };
+    const body = B.empty ? '<div class="col">' + ctl + '</div>' + emptyHtml(EMPTY[B.seg]) : w ? '<div class="cols"><div class="col">' + ctl + secsHtml(B.sections.slice(0, half)) + '</div><div class="col">' + secsHtml(B.sections.slice(half)) + '</div>' + detailCol(D) + '</div>' : '<div class="col">' + ctl + secsHtml(B.sections) + '</div>';
     return { title: 'Buy', sub: B.sub, html: body };
   }
   if (tab === 'all') {
@@ -1114,7 +1148,7 @@ function recHtml(t) {
 function detailHtml(D, t) {
   const x = D.X[t.id], pk = S.ui.picker, done = t.status === 'done', dropped = t.status === 'dropped';
   const info = [];
-  if (t.buy) info.push('Buy item');
+  if (t.buy) info.push(t.wish ? 'Buy item on the wish list' : 'Buy item');
   if (t.label) info.push(t.label);
   if (t.guessed && !D.closed(t)) info.push('Domain and Where were guessed');
   const root = D.rootOf(t), fam = [root].concat(D.allAfter(root)).filter((k) => (k.chain || '') === (t.chain || ''));
@@ -1128,8 +1162,12 @@ function detailHtml(D, t) {
   if (dropped) info.push('dropped');
   const BUYWH = { Phone: 'Order online', Out: 'Shop' };
   const trait = (k, cap, val) => '<button type="button" class="trait' + (pk === k ? ' on' : '') + '" data-a="pick" data-v="' + k + '" aria-expanded="' + (pk === k) + '"><span class="cap">' + cap + '</span><b>' + esc(val) + '</b></button>';
-  const lists = { tier: TIERS, dom: DOMAINS, wh: t.buy ? ['Phone', 'Out'] : WHERES };
-  const picker = lists[pk] ? '<div class="segs">' + lists[pk].map((v) => '<button type="button" class="' + (t[pk] === v ? 'on' : '') + '" data-a="setv" data-k="' + pk + '" data-v="' + v + '">' + esc(t.buy && pk === 'wh' ? BUYWH[v] : v) + '</button>').join('') + '</div>' : '';
+  const lists = { tier: TIERS, dom: DOMAINS, wh: t.buy ? ['Phone', 'Out'] : WHERES, list: ['Prio', 'buy'].concat(wishOk() ? ['wish'] : [], ['arch']) };
+  const cur = (k) => (k === 'list' ? listOf(t) : t[k]), name = (k, v) => (k === 'list' ? LISTNAME[v] : t.buy && k === 'wh' ? BUYWH[v] : v);
+  const picker = lists[pk] ? '<div class="segs">' + lists[pk].map((v) => '<button type="button" class="' + (cur(pk) === v ? 'on' : '') + '" data-a="setv" data-k="' + pk + '" data-v="' + v + '">' + esc(name(pk, v)) + '</button>').join('') + '</div>' : '';
+  // A task and a Buy item are told apart here: one button turns either into the other, and a Buy item shows its list in place of the tier.
+  const kindBtn = D.closed(t) ? '' : '<button type="button" class="btn sm" data-a="setv" data-k="kind" data-v="' + (t.buy ? 'task' : 'buy') + '">' + (t.buy ? 'Make it a task' : 'Make it a Buy item') + '</button>';
+  const first = t.buy ? trait('list', 'List', LISTNAME[listOf(t)] + (!t.wish && (x.auto || x.stepPrio) ? ' · auto' : '')) : trait('tier', 'Tier', x.etier + (x.auto || x.stepPrio ? ' · auto' : ''));
   const canCal = !!(t.date && t.time), calOn = canCal && t.cal;
   const day = (label, on, v) => '<button type="button" class="day' + (on ? ' on' : '') + '" data-a="day" data-v="' + v + '">' + label + '</button>';
   const rows = Math.max(1, Math.min(wide() ? 4 : 3, Math.ceil(String(t.t).length / (wide() ? 20 : 30))));
@@ -1137,8 +1175,8 @@ function detailHtml(D, t) {
   let h = (inl ? ''
     : '<div class="dhead"><button type="button" class="lead" data-a="dflip" aria-label="' + (done ? 'Reopen' : 'Mark done') + '"><i class="ring' + (done ? ' done' : '') + '">' + CHECK.replace('width="10" height="10"', 'width="12" height="12"') + '</i></button>'
     + '<textarea id="dTitle" aria-label="Title" rows="' + rows + '" data-i="title">' + esc(t.t) + '</textarea><button type="button" class="xbtn" data-a="close" aria-label="Close the details">' + XICON + '</button></div>')
-    + '<div class="band"><p>' + esc(info.join(' · ')) + '</p>' + (t.guessed && !D.closed(t) ? '<button type="button" class="btn sm" data-a="dconfirm">Looks right</button>' : '') + '</div>' + recHtml(t)
-    + '<div class="drow">' + trait('tier', 'Tier', x.etier + (x.auto || x.stepPrio ? ' · auto' : '')) + trait('dom', 'Domain', t.dom) + trait('wh', 'Where', t.buy ? (BUYWH[t.wh] || 'Shop') : t.wh) + '</div>' + picker;
+    + '<div class="band"><p>' + esc(info.join(' · ')) + '</p>' + (t.guessed && !D.closed(t) ? '<button type="button" class="btn sm" data-a="dconfirm">Looks right</button>' : '') + kindBtn + '</div>' + recHtml(t)
+    + '<div class="drow">' + first + trait('dom', 'Domain', t.dom) + trait('wh', 'Where', t.buy ? (BUYWH[t.wh] || 'Shop') : t.wh) + '</div>' + picker;
   if (t.wh === 'Out') h += '<div class="lab"><label class="cap" for="dPlace">Place (shop or area)</label><input id="dPlace" class="fld" type="text" data-i="place" value="' + esc(t.place) + '" autocomplete="off"></div>';
   h += '<div class="drow"><div class="lab"><label class="cap" for="dDate">Date</label><input id="dDate" class="fld" type="date" data-c="date" value="' + esc(t.date) + '"></div>'
     + '<div class="lab"><label class="cap" for="dTime">Time</label><input id="dTime" class="fld" type="time" data-c="time" value="' + esc(t.time) + '"></div></div>'
@@ -1163,7 +1201,9 @@ function detailInlineHtml(D, t) {
   if (t.status !== 'open') info.push(t.status);
   const opt = (v, cur, label) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label || v) + '</option>';
   const sel = (k, label, list, cur, names) => '<label>' + label + ' <select data-c="' + k + '">' + list.map((v) => opt(v, cur, names && names[v])).join('') + '</select></label>';
-  let a = sel('tier', 'Tier', TIERS, t.tier) + sel('dom', 'Domain', DOMAINS, t.dom) + sel('wh', 'Where', t.buy ? ['Phone', 'Out'] : WHERES, t.wh, t.buy ? { Phone: 'Order online', Out: 'Shop' } : null);
+  const kinds = ['task', 'buy'].concat(wishOk() ? ['wish'] : []), kind = t.buy ? (t.wish ? 'wish' : 'buy') : 'task';
+  let a = sel('kind', 'Kind', kinds, kind, { task: 'Task', buy: 'Buy item', wish: 'Wish' })
+    + (t.buy ? sel('list', 'List', ['Prio', 'buy'].concat(t.wish ? ['wish'] : [], ['arch']), listOf(t), LISTNAME) : sel('tier', 'Tier', TIERS, t.tier)) + sel('dom', 'Domain', DOMAINS, t.dom) + sel('wh', 'Where', t.buy ? ['Phone', 'Out'] : WHERES, t.wh, t.buy ? { Phone: 'Order online', Out: 'Shop' } : null);
   if (t.wh === 'Out') a += '<label class="grow">Place <input id="dPlace" class="grow" type="text" data-i="place" value="' + esc(t.place) + '" autocomplete="off"></label>';
   const canCal = !!(t.date && t.time);
   let b = '<span class="grp"><label>Date <input id="dDate" type="date" data-c="date" value="' + esc(t.date) + '"></label>'
@@ -1206,12 +1246,14 @@ function afterListHtml(D, t) {
 function draftGuess() {
   const g0 = guess(S.ui.draft), buy = S.ui.draftKind ? S.ui.draftKind === 'buy' : g0.buy, dom = S.ui.draftDom || g0.dom;
   const raw = S.ui.draftWh || (buy && !g0.buy ? 'Out' : g0.wh), wh = buy && raw !== 'Phone' ? 'Out' : raw;
-  return { g0: g0, buy: buy, dom: dom, wh: wh, sure: !!S.ui.draftWh || g0.whSure || buy };
+  // A Buy item added while the wish list or Archived is open goes onto that list.
+  const seg = S.ui.tab === 'buy' && buy ? S.ui.buySeg : '', list = seg === 'wish' && wishOk() ? 'wish' : seg === 'arch' ? 'arch' : 'buy';
+  return { g0: g0, buy: buy, dom: dom, wh: wh, list: list, sure: !!S.ui.draftWh || g0.whSure || buy };
 }
 function guessHtml() {
   if (!norm(S.ui.draft)) return '';
   const g = draftGuess();
-  return '<p class="note" style="padding:0">Guessed. Tap one to change it.</p><div class="chips"><button type="button" class="gchip" data-a="ckind">' + (g.buy ? 'Buy item' : 'Task') + '</button><button type="button" class="gchip" data-a="cdom">' + g.dom
+  return '<p class="note" style="padding:0">Guessed. Tap one to change it.</p><div class="chips"><button type="button" class="gchip" data-a="ckind">' + (g.buy ? { buy: 'Buy item', wish: 'Wish item', arch: 'Archived Buy item' }[g.list] : 'Task') + '</button><button type="button" class="gchip" data-a="cdom">' + g.dom
     + '</button><button type="button" class="gchip" data-a="cwh">' + (g.buy ? (g.wh === 'Phone' ? 'Order online' : 'Shop') : g.wh) + (g.sure ? '' : ' ?') + '</button></div>';
 }
 function addHtml() {
@@ -1447,11 +1489,11 @@ function addDraft() {
   const title = (g.buy && g.g0.buy ? text.replace(/^(buy|order)\s+/i, '') : text).trim();
   if (!title || /^(buy|order)$/i.test(title)) return;
   const nice = /^[a-z][a-z ]/.test(title) ? title.charAt(0).toUpperCase() + title.slice(1) : title;
-  const t = newTask({ t: nice, dom: g.dom, wh: g.wh, buy: g.buy, guessed: !(S.ui.draftDom || S.ui.draftWh) });
+  const t = newTask({ t: nice, dom: g.dom, wh: g.wh, buy: g.buy, wish: g.buy && g.list === 'wish', tier: g.buy && g.list === 'arch' ? 'Archived' : 'Active', guessed: !(S.ui.draftDom || S.ui.draftWh) });
   if (S.ui.draftDom) learn(t, 'Domain', g.dom);
   if (S.ui.draftWh && !g.buy) learn(t, 'Where', g.wh);
   Object.assign(S.ui, { draft: '', draftDom: '', draftWh: '', draftKind: '', adding: false });
-  toast('Added ' + short(nice, 24) + ' to ' + (g.buy ? 'Buy' : 'Active') + ': ' + g.dom + ' · ' + (g.buy ? (g.wh === 'Phone' ? 'Order online' : 'Shop') : g.wh), 'edit', t.id);
+  toast('Added ' + short(nice, 24) + ' to ' + (g.buy ? { buy: 'Buy', wish: 'the wish list', arch: 'Archived' }[g.list] : 'Active') + ': ' + g.dom + ' · ' + (g.buy ? (g.wh === 'Phone' ? 'Order online' : 'Shop') : g.wh), 'edit', t.id);
   save(); queueSync();
 }
 const cycle = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
@@ -1503,8 +1545,10 @@ const ACT = {
     toast('Dropped: ' + short(t.t), 'undo-drop', t.id, { wasDone: wasDone });
   },
   pick(el) { S.ui.picker = S.ui.picker === el.dataset.v ? '' : el.dataset.v; S.ui.afterQ = ''; },
+  bseg(el) { Object.assign(S.ui, { buySeg: el.dataset.v, buyFocus: '', detail: '', picker: '' }); },
   setv(el) {
     const t = taskById(S.ui.detail), k = el.dataset.k, v = el.dataset.v; if (!t) return;
+    if (k === 'list' || k === 'kind') { if (k === 'list') setList(t, v); else setKind(t, v); S.ui.picker = ''; return; }
     const patch = {}; patch[k] = v;
     if (k !== 'tier') { if (t[k] !== v && !t.buy) learn(t, k === 'dom' ? 'Domain' : 'Where', v); patch.guessed = false; }
     touch(t, patch); S.ui.picker = '';
@@ -1604,8 +1648,10 @@ document.addEventListener('change', (e) => {
     return;
   }
   if (!t) return;
-  if (k === 'tier' || k === 'after' || k === 'dur' || k === 'cal' || k === 'dom' || k === 'wh') {
+  if (k === 'tier' || k === 'after' || k === 'dur' || k === 'cal' || k === 'dom' || k === 'wh' || k === 'list' || k === 'kind') {
     if (k === 'tier') touch(t, { tier: el.value });
+    else if (k === 'list') setList(t, el.value);
+    else if (k === 'kind') setKind(t, el.value);
     else if (k === 'after') { touch(t, { after: el.value }); const D2 = derive(), head = D2.ancestors(t).filter((a) => !D2.closed(a)).slice(-1)[0]; if (head) S.ui.open[head.id] = true; }
     else if (k === 'dur') touch(t, { dur: +el.value });
     else if (k === 'cal') { if (t.date && t.time) touch(t, { cal: el.checked }); }

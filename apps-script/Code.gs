@@ -9,7 +9,7 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.13.0';
+var VERSION_ = '1.14.0';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
@@ -64,6 +64,9 @@ var PROTECT_NOTE_ = 'Used by the app. Sort and filter in the Browse tab; add tas
 function s_(v) { return String(v == null ? '' : v).trim(); }
 function yes_(v) { return /^(yes|y|true|1)$/i.test(s_(v)); }
 function flag_(b) { return b ? 'Yes' : ''; }
+// The Buy column: Yes for the Buy list, Wish for the wish list (still a Buy item, never planned), blank for a task.
+function wishy_(v) { return /^wish$/i.test(s_(v)); }
+function buyCell_(t) { return t.buy ? (t.wish ? 'Wish' : 'Yes') : ''; }
 function pick_(v, list, fallback) {
   var x = s_(v).toLowerCase();
   for (var i = 0; i < list.length; i++) { if (list[i].toLowerCase() === x) return list[i]; }
@@ -214,13 +217,13 @@ function tick() {
 
 function taskOf_(v, row) {
   return { id: s_(v[0]), t: s_(v[1]), status: pick_(v[2], STATUSES_, 'Open').toLowerCase(), tier: pick_(v[3], TIERS_, 'Active'), dom: pick_(v[4], DOMAINS_, 'Personal'),
-    wh: pick_(v[5], WHERES_, 'Phone'), place: s_(v[6]), buy: yes_(v[7]), label: s_(v[8]), chain: s_(v[9]), after: s_(v[10]), date: cellDate_(v[11]), time: cellTime_(v[12]),
+    wh: pick_(v[5], WHERES_, 'Phone'), place: s_(v[6]), buy: yes_(v[7]) || wishy_(v[7]), wish: wishy_(v[7]), label: s_(v[8]), chain: s_(v[9]), after: s_(v[10]), date: cellDate_(v[11]), time: cellTime_(v[12]),
     cal: yes_(v[13]), dur: Number(v[14]) || 60, eventId: s_(v[15]), remId: s_(v[16]), notes: String(v[17] == null ? '' : v[17]), guessed: yes_(v[18]), src: s_(v[19]),
     routine: s_(v[20]), created: s_(v[21]), updated: s_(v[22]), doneAt: s_(v[23]),
     pos: s_(v[24]), why: s_(v[25]), pair: s_(v[26]), soft: cellDate_(v[27]), lead: s_(v[28]), assessed: s_(v[29]), pick: cellDate_(v[30]), _row: row };
 }
 function rowOf_(t) {
-  return [t.id, t.t, t.status === 'done' ? 'Done' : t.status === 'dropped' ? 'Dropped' : 'Open', t.tier, t.dom, t.wh, t.place, flag_(t.buy), t.label, t.chain, t.after, t.date, t.time,
+  return [t.id, t.t, t.status === 'done' ? 'Done' : t.status === 'dropped' ? 'Dropped' : 'Open', t.tier, t.dom, t.wh, t.place, buyCell_(t), t.label, t.chain, t.after, t.date, t.time,
     flag_(t.cal), t.cal ? String(t.dur || 60) : '', t.eventId, t.remId, t.notes, flag_(t.guessed), t.src, t.routine, t.created, t.updated, t.doneAt,
     t.pos, t.why, t.pair, t.soft, t.lead, t.assessed, t.pick];
 }
@@ -266,7 +269,7 @@ function cleanTask_(x) {
   var status = pick_(x.status, STATUSES_, 'Open').toLowerCase();
   var date = dateOk_(s_(x.date)), time = date ? timeOk_(s_(x.time)) : '';
   return { id: s_(x.id), t: text_(x.t, 300).trim(), status: status, tier: pick_(x.tier, TIERS_, 'Active'), dom: pick_(x.dom, DOMAINS_, 'Personal'), wh: pick_(x.wh, WHERES_, 'Phone'),
-    place: text_(x.place, 120).trim(), buy: !!x.buy, label: text_(x.label, 60).trim(), chain: text_(x.chain, 80).trim(), after: /^[A-Za-z0-9_-]{3,40}$/.test(s_(x.after)) ? s_(x.after) : '',
+    place: text_(x.place, 120).trim(), buy: !!x.buy, wish: x.wish == null ? null : !!x.wish && !!x.buy, label: text_(x.label, 60).trim(), chain: text_(x.chain, 80).trim(), after: /^[A-Za-z0-9_-]{3,40}$/.test(s_(x.after)) ? s_(x.after) : '',
     date: date, time: time, cal: !!x.cal && !!date && !!time, dur: [30, 60, 120].indexOf(Number(x.dur)) >= 0 ? Number(x.dur) : 60, eventId: text_(x.eventId, 200).trim(),
     remId: text_(x.remId, 200).trim(), notes: text_(x.notes, 4000), guessed: !!x.guessed, src: text_(x.src, 20).trim() || 'app', routine: text_(x.routine, 40).trim(),
     created: text_(x.created, 30).trim() || now_(), updated: text_(x.updated, 30).trim() || now_(), doneAt: status === 'open' ? '' : (text_(x.doneAt, 30).trim() || now_()),
@@ -288,6 +291,8 @@ function upsert_(state, incoming, touched, warn) {
     // Only Order rows write these six; whatever a phone sends for them is dropped.
     ['pos', 'why', 'pair', 'soft', 'lead', 'assessed'].forEach(function (k) { t[k] = have ? have[k] : ''; });
     if (t.pick === null) t.pick = have ? have.pick : '';
+    // A copy of the app from before 1.14.0 sends no wish: a Buy item keeps the list it was on.
+    if (t.wish === null) t.wish = !!(have && have.wish) && t.buy;
     if (t.after && (t.after === t.id || loops_(state.byId, t.id, t.after))) { t.after = ''; warn.push('"' + t.t + '" would have waited on itself, so its waits-for link was removed.'); }
     if (have) { t._row = have._row; t.eventId = t.eventId || have.eventId; t.created = have.created || t.created; state.list[state.list.indexOf(have)] = t; }
     else state.list.push(t);
@@ -312,7 +317,7 @@ function applyInbox_(state, touched, warn) {
     if (!s_(v[1]) || s_(v[14])) return;
     var date = cellDate_(v[10]), stamp = now_(), mins = Number(s_(v[17]));
     var t = { id: newId_(), t: text_(v[1], 300).trim(), status: 'open', tier: pick_(v[2], TIERS_, 'Active'), dom: pick_(v[3], DOMAINS_, 'Personal'), wh: pick_(v[4], WHERES_, 'Phone'),
-      place: text_(v[5], 120).trim(), buy: yes_(v[6]), label: text_(v[7], 60).trim(), chain: text_(v[8], 80).trim(), after: '', date: date, time: date ? cellTime_(v[11]) : '',
+      place: text_(v[5], 120).trim(), buy: yes_(v[6]) || wishy_(v[6]), wish: wishy_(v[6]), label: text_(v[7], 60).trim(), chain: text_(v[8], 80).trim(), after: '', date: date, time: date ? cellTime_(v[11]) : '',
       cal: false, dur: [30, 60, 120].indexOf(mins) >= 0 ? mins : 60, eventId: '', remId: '', notes: text_(v[12], 4000), guessed: yes_(v[13]) || !s_(v[3]) || !s_(v[4]), src: s_(v[3]) && s_(v[4]) ? 'Claude' : 'Inbox:' + (s_(v[3]) ? '' : 'd') + (s_(v[4]) ? '' : 'w'), routine: '', created: stamp, updated: stamp, doneAt: '', pos: '', why: '', pair: '', soft: '', lead: '', assessed: '', pick: '' };
     t.cal = yes_(v[16]) && !!t.date && !!t.time;   // a block needs a day and a time
     while (state.byId[t.id]) t.id = newId_();
@@ -348,7 +353,8 @@ function applyEdits_(state, touched, warn) {
       case 'tier': next = pick_(x, TIERS_, ''); if (!next) return refuse('Tier must be Prio, Active or Archived.'); break;
       case 'dom': next = pick_(x, DOMAINS_, ''); if (!next) return refuse('Domain must be Work, Personal or Admin.'); break;
       case 'wh': next = pick_(x, WHERES_, ''); if (!next) return refuse('Where must be Phone, Desk, Home or Out.'); break;
-      case 'buy': case 'cal': case 'guessed': next = yes_(x); break;
+      case 'buy': if (x && !yes_(x) && !wishy_(x) && !/^(no|n|false|0)$/i.test(x)) return refuse('Buy must be Yes, Wish or No.'); t.wish = wishy_(x); next = yes_(x) || t.wish; break;
+      case 'cal': case 'guessed': next = yes_(x); break;
       case 'date': next = v[2] instanceof Date ? ymd_(v[2]) : dateOk_(x); if (x && !next) return refuse('A date is written YYYY-MM-DD.'); break;
       case 'time': next = v[2] instanceof Date ? hm_(v[2]) : timeOk_(x); if (x && !next) return refuse('A time is written HH:MM.'); break;
       case 'dur': next = Number(x); if ([30, 60, 120].indexOf(next) < 0) return refuse('Block length is 30, 60 or 120 minutes.'); break;
@@ -712,12 +718,12 @@ function writeBrowse_(list) {
   var limit = ymd_(new Date(new Date().getTime() + set.prio * 86400000));
   var rows = list.filter(function (t) { return t.status === 'open'; }).map(function (t) {
     var w = waits(t), shown = t.date && t.date <= limit ? 'Prio' : t.tier;
-    return [t.id, t.t, shown, t.tier, t.dom, t.wh, t.wh === 'Phone' || t.wh === 'Desk' ? 'Online' : 'Physical', t.place, flag_(t.buy), t.label, t.chain, w ? w.t : '', w ? 'Waiting' : 'Yes',
+    return [t.id, t.t, shown, t.tier, t.dom, t.wh, t.wh === 'Phone' || t.wh === 'Desk' ? 'Online' : 'Physical', t.place, buyCell_(t), t.label, t.chain, w ? w.t : '', w ? 'Waiting' : 'Yes',
       t.date, t.time, flag_(t.cal), t.notes, flag_(t.guessed), t.src, t.created, t.updated];
   });
   fill_(sh, BROWSE_HEAD_.length, rows);
 }
-/** What the assistant reads: open tasks in its own order, without notes. Placed tasks come first by Position; the rest follow, oldest first. */
+/** What the assistant reads: open tasks in its own order, without notes. Placed tasks come first by Position; the rest follow, oldest first. Wish items are never planned, so they stay out. */
 function writeIndex_(list) {
   var sh = tab_('Index', INDEX_HEAD_), waits = waiter_(list);
   // An Index written with an older head gets the current one when it is rewritten.
@@ -726,14 +732,14 @@ function writeIndex_(list) {
     sh.getRange(1, 1, 1, INDEX_HEAD_.length).setValues([INDEX_HEAD_]).setFontWeight('bold');
     sh.getRange(1, 1, sh.getMaxRows(), INDEX_HEAD_.length).setNumberFormat('@');
   }
-  var open = list.filter(function (t) { return t.status === 'open'; }).sort(function (a, b) {
+  var open = list.filter(function (t) { return t.status === 'open' && !t.wish; }).sort(function (a, b) {
     var pa = a.pos !== '', pb = b.pos !== '';
     if (pa !== pb) return pa ? -1 : 1;
     if (pa && Number(a.pos) !== Number(b.pos)) return Number(a.pos) - Number(b.pos);
     return a.created < b.created ? -1 : a.created > b.created ? 1 : 0;
   });
   fill_(sh, INDEX_HEAD_.length, open.map(function (t) {
-    return [t.id, t.t, t.tier, t.dom, t.wh, t.place, flag_(t.buy), t.label, waits(t) ? 'Waiting' : 'Yes', t.date, t.time, t.pos, t.pair, t.soft, t.lead, t.assessed];
+    return [t.id, t.t, t.tier, t.dom, t.wh, t.place, buyCell_(t), t.label, waits(t) ? 'Waiting' : 'Yes', t.date, t.time, t.pos, t.pair, t.soft, t.lead, t.assessed];
   }));
 }
 
@@ -782,6 +788,7 @@ function writeChanges_(list) {
   list.forEach(function (t) { byId[t.id] = t; });
   var row = function (kind, t, when) { var w = waits(t); return [kind, t.id, t.t, t.tier, t.dom, t.wh, t.place, t.label, w ? w.t : '', t.date, t.notes, when]; };
   list.forEach(function (t) {
+    if (t.status === 'open' && t.wish) return;   // a wish item waits for the owner, not for the assistant
     if (t.status === 'open') {
       var prev = byId[t.after];
       if (!t.assessed) made.New.push(row('New', t, t.updated));

@@ -1181,6 +1181,64 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await AC.close(); await BC.close();
   }
 
+  // ---- the Buy tab holds three lists: To buy, the wish list and Archived; only To buy reaches the day (placeholder data)
+  {
+    const key6 = await req(API + '/_reset');
+    const st = new Date().toISOString(), mk = (n, extra) => Object.assign({ id: 'Tw' + n, t: 'Item W' + n, status: 'open', tier: 'Active', dom: 'Personal', wh: 'Phone', buy: true, created: st, updated: st }, extra || {});
+    await req(API, { key: key6, action: 'sync', tasks: [mk(1), mk(2, { wish: true }), mk(3, { tier: 'Archived' }), mk(4, { buy: false, t: 'Task W4' })] });
+    const G = await device(390, 844), g = G.page;
+    await vis(g, '.stat').first().click(); await g.fill('#code', API + '#' + key6); await g.click('[data-a="connect"]'); await synced(g); await g.click('.sheet [data-a="setclose"]');
+    const ttls = () => g.locator('.main .row .ttl:visible').allTextContents();
+    const buyCell = async (id) => (await dump()).Tasks.find((r) => r[0] === id)[7];
+    const settle = async () => { await g.waitForFunction(() => !S.busy && !Object.keys(S.dirty).length, null, { timeout: 15000 }); };
+    let seen = await ttls();
+    ok(seen.includes('Item W1') && seen.includes('Task W4') && !seen.includes('Item W2') && !seen.includes('Item W3'), 'Home shows the Buy list and tasks, never wish or archived Buy items: ' + seen.join());
+    ok(await row(g, 'Item W1').locator('.bag').count() === 1 && await row(g, 'Task W4').locator('.bag').count() === 0, 'a Buy item carries a bag mark beside its title, a task does not');
+    await tab(g, 'buy');
+    ok((await texts(g, '[data-a="bseg"]')).join('|') === 'To buy · 1|Wish list · 1|Archived · 1', 'the Buy tab offers three lists with their counts');
+    ok((await ttls()).join() === 'Item W1', 'it opens on To buy');
+    await g.click('[data-a="bseg"][data-v="wish"]');
+    ok((await ttls()).join() === 'Item W2' && (await g.locator('.hdr .sub').textContent()).includes('wish list'), 'the wish list holds the wish');
+    await g.click('[data-a="bseg"][data-v="arch"]');
+    ok((await ttls()).join() === 'Item W3', 'Archived holds the archived Buy item');
+    await shot(g, 'w_buy_archived');
+    // from its details, a Buy item moves to the wish list
+    await g.click('[data-a="bseg"][data-v="buy"]');
+    await row(g, 'Item W1').locator('.body').click();
+    await g.click('#detail [data-a="pick"][data-v="list"]');
+    ok((await texts(g, '#detail [data-k="list"]')).join('|') === 'Prio|To buy|Wish list|Archived', 'a Buy item\'s details offer its list in place of the tier');
+    await shot(g, 'w_detail_list');
+    await g.click('#detail [data-a="setv"][data-k="list"][data-v="wish"]');
+    await g.click('#detail .foot [data-a="close"]');
+    ok((await texts(g, '[data-a="bseg"]')).join('|') === 'To buy|Wish list · 2|Archived · 1', 'it leaves To buy for the wish list');
+    await settle();
+    ok(await buyCell('Tw1') === 'Wish', 'the sheet\'s Buy column reads Wish');
+    // a Buy item added while the wish list is open goes onto it
+    await g.click('[data-a="bseg"][data-v="wish"]');
+    await add(g, 'buy Item W5');
+    ok((await texts(g, '#guess .gchip'))[0] === 'Wish item', 'the add panel says the new item goes to the wish list');
+    await g.keyboard.press('Enter');
+    ok((await g.locator('.toast span').textContent()).startsWith('Added Item W5 to the wish list'), 'and confirms it');
+    ok((await ttls()).sort().join() === 'Item W1,Item W2,Item W5', 'the wish list shows it');
+    await shot(g, 'w_buy_wish');
+    // a task becomes a Buy item from its details
+    await tab(g, 'today');
+    await row(g, 'Task W4').locator('.body').click();
+    ok((await texts(g, '#detail [data-k="kind"]')).join('|') === 'Make it a Buy item', 'a task\'s details offer to make it a Buy item');
+    await g.click('#detail [data-a="setv"][data-k="kind"][data-v="buy"]');
+    ok((await texts(g, '#detail [data-k="kind"]')).join('|') === 'Make it a task' && (await g.locator('#detail .band p').textContent()).startsWith('Buy item'), 'and a Buy item\'s details offer the way back');
+    await shot(g, 'w_detail_kind');
+    ok(await g.locator('#detail [data-a="pick"][data-v="list"]').count() === 1, 'once a Buy item, it shows its list');
+    await g.click('#detail .foot [data-a="close"]');
+    await settle();
+    ok(await buyCell('Tw4') === 'Yes' && (await dump()).Tasks.some((r) => r[1] === 'Item W5' && r[7] === 'Wish'), 'the sheet records the task as a Buy item and the added wish as Wish');
+    // a sheet still on an older script: no wish list is offered, because that script would lose it
+    await g.evaluate(() => { S.backend = '1.13.0'; render(); });
+    await tab(g, 'buy');
+    ok((await texts(g, '[data-a="bseg"]')).join('|').indexOf('Wish') < 0, 'with an older sheet script the wish list is not offered');
+    await G.ctx.close();
+  }
+
   ok(errors.filter((e) => !/Framed by another site/.test(e)).length === 0, 'no script errors on any device: ' + errors.join(' | '));
   await browser.close();
   stop();

@@ -628,5 +628,32 @@ const today = localDay(new Date());
   vm.runInContext('orderStep_ = orderStepKept_;', sb);
 }
 
+// 23 wish list: a Buy item marked Wish keeps that list, stays out of the assistant's tabs, and moves through Inbox and Edits
+{
+  const sb = load();
+  const row = (id) => tab(sb, 'Tasks').rowsOf().find(r => r[0] === id);
+  let d = sync(sb, { tasks: [task('Tw1', 'Item A', { buy: true, wish: true, wh: 'Phone' }), task('Tw2', 'Item B', { buy: true, wh: 'Out' }), task('Tw3', 'Task A', { wish: true })] });
+  eq([row('Tw1')[7], row('Tw2')[7], row('Tw3')[7]], ['Wish', 'Yes', ''], 'the Buy column reads Wish, Yes or blank, and a task cannot be a wish');
+  eq(d.tasks.filter(t => t.wish).map(t => t.id), ['Tw1'], 'the reply carries the wish mark');
+  d = sync(sb, { tasks: [task('Tw1', 'Item A (renamed)', { buy: true, wh: 'Phone', updated: stamp(1) })] });
+  ok(d.tasks.find(t => t.id === 'Tw1').wish === true && row('Tw1')[7] === 'Wish', 'a copy of the app that sends no wish leaves the item on the wish list');
+  d = sync(sb, { tasks: [task('Tw1', 'Item A (renamed)', { buy: true, wish: false, wh: 'Phone', updated: stamp(2) })] });
+  ok(d.tasks.find(t => t.id === 'Tw1').wish === false && row('Tw1')[7] === 'Yes', 'the app moves an item from the wish list to the Buy list');
+  tab(sb, 'Inbox').append([[stamp(), 'Item C', '', 'Personal', 'Phone', '', 'Wish'], [stamp(), 'Item D', '', 'Admin', 'Out', '', 'yes']]);
+  tab(sb, 'Edits').append([['Tw2', 'Buy', 'Wish'], ['Tw1', 'Buy', 'Maybe'], ['Tw3', 'Buy', 'No']]);
+  d = sync(sb);
+  const byT = (t) => d.tasks.find(x => x.t === t);
+  ok(byT('Item C').buy && byT('Item C').wish && !byT('Item D').wish && byT('Item D').buy, 'an Inbox row with Buy = Wish lands on the wish list');
+  eq(tab(sb, 'Edits').rowsOf().map(r => r[3]), ['Done', 'Refused', 'Done'], 'Buy takes Yes, Wish or No');
+  ok(/Yes, Wish or No/.test(tab(sb, 'Edits').rowsOf()[1][4]), 'a refused Buy value says why');
+  ok(row('Tw2')[7] === 'Wish' && d.tasks.find(t => t.id === 'Tw2').wish, 'an Edits row moves an item to the wish list');
+  eq(tab(sb, 'Browse').rowsOf().filter(r => r[8] === 'Wish').map(r => r[1]).sort(), ['Item B', 'Item C'], 'Browse shows wish items with Buy = Wish');
+  eq(tab(sb, 'Index').rowsOf().filter(r => r[0]).map(r => r[1]).sort(), ['Item A (renamed)', 'Item D', 'Task A'], 'Index leaves wish items out');
+  ok(!tab(sb, 'Changes').rowsOf().some(r => r[2] === 'Item B' || r[2] === 'Item C'), 'Changes leaves wish items out');
+  tab(sb, 'Edits').append([['Tw2', 'Buy', 'Yes']]);
+  sync(sb);
+  ok(row('Tw2')[7] === 'Yes' && tab(sb, 'Index').rowsOf().some(r => r[0] === 'Tw2') && tab(sb, 'Changes').rowsOf().some(r => r[1] === 'Tw2'), 'back on the Buy list, an item reaches Index and Changes again');
+}
+
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
 process.exit(fails ? 1 : 0);
