@@ -230,6 +230,8 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   ok((await p.locator('.hdr h1').textContent()) === '2 selected' && await p.locator('.row.picked').count() === 2 && await p.locator('#detail').count() === 0, 'ticking the box or the row selects it without opening details');
   await p.selectOption('.bulk select[data-k="tier"]', 'Archived');
   const arch = p.locator('.sec', { hasText: 'Archived' });
+  ok(await arch.locator('.row').count() === 0 && (await arch.locator('.sh > span').textContent()).startsWith('2'), 'Archived starts folded in All, showing its count');
+  await arch.locator('[data-a="secfold"]').click();
   ok(await arch.locator('.row', { hasText: 'Task F charlie' }).count() === 1 && await arch.locator('.row', { hasText: 'Task G' }).count() === 1 && (await p.locator('.toast span').textContent()) === 'Tier: Archived · 2 tasks', 'one choice changes the tier of every selected task');
   await shot(p, 'p_select');
   await p.click('.toast [data-a="toast"]');
@@ -1064,6 +1066,20 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await h.fill('#q', '');
     await doneSec().locator('[data-a="secfold"]').click();
     ok(await doneSec().locator('.row').count() > 0, 'and the header opens it again');
+    // archived tasks are folded away by default under every grouping: Tier's own section, and one Archived section at the end under Domain and Where
+    await h.evaluate(() => { const t = S.tasks.find((x) => x.t === 'Task H6'); t.tier = 'Archived'; delete S.ui.allMin['Archived · when convenient']; render(); });
+    const archSec = () => h.locator('.sec', { has: h.locator('.sh h2', { hasText: /^Archived/ }) });
+    ok(await archSec().count() === 1 && await archSec().locator('.row').count() === 0, 'under Tier, Archived starts folded');
+    for (const g of ['domain', 'where']) {
+      await h.click('[data-a="group"][data-v="' + g + '"]');
+      const heads = await texts(h, '.sec .sh h2');
+      ok(heads[heads.length - 2] === 'Archived · when convenient' && await archSec().locator('.row').count() === 0 && await h.locator('#main .row .ttl', { hasText: /^Task H6$/ }).count() === 0, 'under ' + g + ', archived tasks leave their sections for a folded Archived section at the end: ' + heads.join(', '));
+    }
+    await archSec().locator('[data-a="secfold"]').click();
+    ok((await archSec().locator('.row .ttl').allTextContents()).join() === 'Task H6', 'opened, it lists the archived task');
+    await h.click('[data-a="group"][data-v="tier"]');
+    ok(await archSec().locator('.row').count() === 1, 'and stays open under Tier too');
+    await h.evaluate(() => { const t = S.tasks.find((x) => x.t === 'Task H6'); t.tier = 'Active'; render(); });
     await h.fill('#q', 'task h5');
     ok((await h.locator('#main .row .ttl').allTextContents()).join() === 'Task H5', 'a search narrows the open part too');
     await h.fill('#q', '');

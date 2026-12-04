@@ -342,7 +342,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.14.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.14.2', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -832,8 +832,10 @@ function viewModel(D, q) {
   const byPrio = (a, b) => (RANK[X[a.id].etier] - RANK[X[b.id].etier]) || (X[a.id].etier === 'Prio' ? sorter(a, b) : 0) || (DOMR[a.dom] - DOMR[b.dom]);
   const whOk = (g) => (!any('wh') || has('wh', g)) && (!any('mode') || has('mode', g === 'Phone' || g === 'Desk' ? 'Online' : 'Physical'));
   const guessMode = any('guess'), listAll = guessMode || !!q, o = { chain: grp !== 'where', confirm: guessMode };
+  // Grouped by Domain or Where, archived tasks leave their sections for one Archived section at the end, which starts folded like the tier's.
+  const arch = grp === 'tier' ? [] : pool.filter((t) => X[t.id].etier === 'Archived');
   const sections = nonEmpty(GROUPS[grp].map((g) => {
-    let ts = pool.filter((t) => KEY(t) === g);
+    let ts = pool.filter((t) => KEY(t) === g && (grp === 'tier' || X[t.id].etier !== 'Archived'));
     if (grp === 'tier') return sec(D, TITLES[g] || g, g === 'Prio' ? ts.slice().sort(sorter) : ts, 'tier', o);
     ts = ts.slice().sort(byPrio);
     if (grp === 'domain') return sec(D, g, ts, 'dom', o);
@@ -852,7 +854,7 @@ function viewModel(D, q) {
     }
     items.sort((a, b) => (a.np - b.np) || a.k.localeCompare(b.k) || (a.o - b.o));
     return { title: TITLES[g], count: count, rows: items.reduce((acc, it) => acc.concat(it.rows), []).concat(fold, laterRows) };
-  }));
+  }).concat(arch.length ? [sec(D, TITLES.Archived, arch.slice().sort((a, b) => (DOMR[a.dom] - DOMR[b.dom]) || String(a.wh).localeCompare(String(b.wh))), '', o)] : []));
   // A search, and reviewing guesses, cover every open item: steps that still wait and Buy items are listed after the actionable tasks.
   const gWait = listAll ? D.waiting.filter(pass) : [], gBuy = listAll ? D.buysOpen.filter(pass) : [];
   if (gWait.length) sections.push({ title: 'Waiting on an earlier step', count: String(gWait.length), rows: gWait.map((w) => (guessMode ? waitRow(D, w, '', false, true) : waitRow(D, w, '', 'group'))) });
@@ -988,11 +990,14 @@ const coreHtml = (s) => '<div class="sec core"><div class="card coreCard"><butto
   + '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
   + '<div class="prog" role="progressbar" aria-label="Core progress" aria-valuemin="0" aria-valuemax="' + s.core.m + '" aria-valuenow="' + s.core.n + '"><i style="width:' + (s.core.m ? Math.round(100 * s.core.n / s.core.m) : 0) + '%"></i></div>' + s.rows.map(rowWithDetail).join('') + '</div></div>';
 // In All, each section's header folds it; the folded ones are kept per device. A search shows every section open, so nothing it finds is hidden.
+// Archived starts folded until it is opened; allMin keeps true for folded and false for opened.
+const FOLD_DEFAULT = { 'Archived · when convenient': true };
+const isShut = (k) => (k in S.ui.allMin ? !!S.ui.allMin[k] : !!FOLD_DEFAULT[k]);
 const FOLDSVG = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 const secsHtml = (secs, fold) => secs.map((s) => {
   if (s.core) return coreHtml(s);
   const ids = S.ui.selecting ? s.rows.filter((r) => (r.kind === 'task' || r.kind === 'wait') && r.id).map((r) => r.id) : [];
-  const canFold = !!fold && s.rows.length > 0 && !norm(S.ui.q), shut = canFold && !!S.ui.allMin[s.title];
+  const canFold = !!fold && s.rows.length > 0 && !norm(S.ui.q), shut = canFold && isShut(s.title);
   const h2 = canFold ? '<h2><button type="button" class="shfold" data-a="secfold" data-v="' + esc(s.title) + '" aria-expanded="' + !shut + '" aria-label="' + esc((shut ? 'Show ' : 'Fold ') + s.title) + '">' + FOLDSVG + '<span>' + esc(s.title) + '</span></button></h2>' : '<h2>' + esc(s.title) + '</h2>';
   if (shut) return '<div class="sec shut"><div class="sh">' + h2 + '<span>' + esc(s.count) + '</span></div></div>';
   return '<div class="sec"><div class="sh">' + h2 + '<span>' + esc(s.count) + (ids.length ? ' <button type="button" class="selall" data-a="selsec" data-v="' + esc(ids.join(',')) + '">' + (ids.every((id) => S.ui.sel[id]) ? 'None' : 'All') + '</button>' : '') + '</span></div>' + (s.rows.length ? '<div class="card">' + s.rows.map(rowWithDetail).join('') + '</div>' : '') + '</div>';
@@ -1537,7 +1542,8 @@ const ACT = {
   corefold() { S.ui.coreMin = !S.ui.coreMin; save(); },
   secfold(el) {
     const k = el.dataset.v, sec = el.closest('.sec'), cur = sec && sec.querySelector('.row.cur');
-    if (S.ui.allMin[k]) delete S.ui.allMin[k]; else { S.ui.allMin[k] = true; if (cur) Object.assign(S.ui, { detail: '', ev: '', picker: '' }); }
+    const shut = !isShut(k); S.ui.allMin[k] = shut;
+    if (shut && cur) Object.assign(S.ui, { detail: '', ev: '', picker: '' });
     save();
   },
   refresh() { if (S.conn.url && navigator.onLine) sync(); },
