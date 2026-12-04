@@ -75,6 +75,12 @@ h1,h2,h3,p{margin:0}
 .sec>.sh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 4px 4px}
 .sec>.sh h2{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mut)}
 .sec>.sh span{font-size:12px;color:var(--mut)}
+.sec>.sh h2 .shfold{display:inline-flex;align-items:center;gap:6px;min-height:28px;margin:-6px 0 -6px -4px;padding:0 6px 0 4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;cursor:pointer}
+.sec>.sh h2 .shfold span{font-size:inherit;color:inherit}
+.sec>.sh h2 .shfold svg{flex:none;transition:transform .15s}
+.sec>.sh h2 .shfold[aria-expanded=true] svg{transform:rotate(90deg)}
+.sec>.sh h2 .shfold:hover{color:var(--ink)}
+.sec.shut>.sh{padding-bottom:0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
 .row{position:relative;display:flex;align-items:center;min-height:44px;padding-right:12px;border-bottom:1px solid var(--line2);background:var(--card)}
 .row:last-child{border-bottom:0}
@@ -149,7 +155,7 @@ html.dragging,html.dragging *{user-select:none;-webkit-user-select:none;cursor:g
 .grab{flex:none;align-self:center;width:36px;height:5px;margin:-8px 0 2px;border-radius:3px;background:var(--line)}
 .lead:active .ring{transform:scale(.88)}.ring{transition:transform .12s ease,background-color .15s ease,border-color .15s ease}
 .toast.in{transition:transform .32s cubic-bezier(.32,.72,0,1),opacity .2s ease}
-@media (prefers-reduced-motion:reduce){.swp button,.ring,.scrim,.scrimg,.toast.in{transition:none}}
+@media (prefers-reduced-motion:reduce){.swp button,.ring,.scrim,.scrimg,.toast.in,.shfold svg{transition:none}}
 .xhide{flex:none;width:36px;height:36px;margin-left:4px;padding:0;border:0;border-radius:8px;background:none;color:var(--mut);display:none;align-items:center;justify-content:center}
 .xhide.back{display:flex;width:auto;padding:0 8px;font-size:12px;font-weight:600;color:var(--ink)}
 @media (hover:hover){.row:hover .xhide,.xhide:focus-visible{display:flex}}
@@ -336,7 +342,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.14.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.14.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -379,7 +385,7 @@ function loadState() {
     dirty: d.dirty || {}, rDirty: d.rDirty || {}, hidden: freshHidden(d.hidden), order: freshOrder(d.order), orderAt: { date: (d.orderAt && d.orderAt.date) || '', lists: Object.assign({}, d.orderAt && d.orderAt.lists) }, evEdits: d.evEdits || {}, newRules: d.newRules || [], lastSync: d.lastSync || '', backend: d.backend || '',
     conn: { url: c.url || '', key: c.key || '' }, busy: false, err: '', warn: [],
     ui: { tab: 'today', group: GROUPS[prefs.group] ? prefs.group : 'tier', filter: prefs.filter || {}, open: {}, detail: '', picker: '', adding: false, draft: '', draftDom: '', draftWh: '', draftKind: '',
-      q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', buySeg: 'buy', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
+      q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', buySeg: 'buy', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, allMin: prefs.allMin && typeof prefs.allMin === 'object' ? prefs.allMin : {}, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
   };
 }
 const GROUPS = { tier: ['Prio', 'Active', 'Archived'], domain: ['Work', 'Personal', 'Admin'], where: ['Out', 'Home', 'Desk', 'Phone'] };
@@ -390,7 +396,7 @@ function save() {
   if (parked) return;
   try {
     localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden, order: S.order, orderAt: S.orderAt,
-      newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin } }));
+      newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin, allMin: S.ui.allMin } }));
   } catch (e) { S.err = 'This device could not save. Free some storage.'; }
 }
 function taskById(id) { for (let i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) return S.tasks[i]; return null; }
@@ -981,10 +987,15 @@ function rowWithDetail(r) {
 const coreHtml = (s) => '<div class="sec core"><div class="card coreCard"><button type="button" class="corehd" data-a="corefold" aria-expanded="' + s.core.open + '"><span class="ct">Core</span><span class="cn">' + s.core.n + ' of ' + s.core.m + '</span>'
   + '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>'
   + '<div class="prog" role="progressbar" aria-label="Core progress" aria-valuemin="0" aria-valuemax="' + s.core.m + '" aria-valuenow="' + s.core.n + '"><i style="width:' + (s.core.m ? Math.round(100 * s.core.n / s.core.m) : 0) + '%"></i></div>' + s.rows.map(rowWithDetail).join('') + '</div></div>';
-const secsHtml = (secs) => secs.map((s) => {
+// In All, each section's header folds it; the folded ones are kept per device. A search shows every section open, so nothing it finds is hidden.
+const FOLDSVG = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+const secsHtml = (secs, fold) => secs.map((s) => {
   if (s.core) return coreHtml(s);
   const ids = S.ui.selecting ? s.rows.filter((r) => (r.kind === 'task' || r.kind === 'wait') && r.id).map((r) => r.id) : [];
-  return '<div class="sec"><div class="sh"><h2>' + esc(s.title) + '</h2><span>' + esc(s.count) + (ids.length ? ' <button type="button" class="selall" data-a="selsec" data-v="' + esc(ids.join(',')) + '">' + (ids.every((id) => S.ui.sel[id]) ? 'None' : 'All') + '</button>' : '') + '</span></div>' + (s.rows.length ? '<div class="card">' + s.rows.map(rowWithDetail).join('') + '</div>' : '') + '</div>';
+  const canFold = !!fold && s.rows.length > 0 && !norm(S.ui.q), shut = canFold && !!S.ui.allMin[s.title];
+  const h2 = canFold ? '<h2><button type="button" class="shfold" data-a="secfold" data-v="' + esc(s.title) + '" aria-expanded="' + !shut + '" aria-label="' + esc((shut ? 'Show ' : 'Fold ') + s.title) + '">' + FOLDSVG + '<span>' + esc(s.title) + '</span></button></h2>' : '<h2>' + esc(s.title) + '</h2>';
+  if (shut) return '<div class="sec shut"><div class="sh">' + h2 + '<span>' + esc(s.count) + '</span></div></div>';
+  return '<div class="sec"><div class="sh">' + h2 + '<span>' + esc(s.count) + (ids.length ? ' <button type="button" class="selall" data-a="selsec" data-v="' + esc(ids.join(',')) + '">' + (ids.every((id) => S.ui.sel[id]) ? 'None' : 'All') + '</button>' : '') + '</span></div>' + (s.rows.length ? '<div class="card">' + s.rows.map(rowWithDetail).join('') + '</div>' : '') + '</div>';
 }).join('');
 const emptyHtml = (text, clear) => '<div class="empty"><span>' + esc(text) + '</span>' + (clear ? '<button type="button" class="btn sm" data-a="clearf">Clear filters</button>' : '') + '</div>';
 function sugHtml(D) {
@@ -1095,7 +1106,7 @@ function mainHtml(D) {
   if (ranged) return { title: planTitle, sub: planSub, html: '<div class="col">' + menus + planBody() + '</div>' };
   return { title: 'Home', sub: dateText, html: '<div class="col">' + menus + sugHtml(D) + (S.tasks.length || S.events.length ? secsHtml(T.sections) : emptyHtml(S.conn.url ? 'Nothing here yet. Tap + to add a task.' : 'Nothing here yet. Tap + to add a task, and paste the connection code in Settings to sync.')) + '</div>' };
 }
-function allListsHtml(D, A) { A = A || allModel(D); return (A.emptyText ? emptyHtml(A.emptyText, A.clear) : '') + secsHtml(A.open) + secsHtml(A.closed); }
+function allListsHtml(D, A) { A = A || allModel(D); return (A.emptyText ? emptyHtml(A.emptyText, A.clear) : '') + secsHtml(A.open, true) + secsHtml(A.closed, true); }
 const eventOf = () => S.events.filter((e) => e.key === S.ui.ev)[0] || null;
 const backMinor = () => { const p = String(S.backend || '').split('.'); return +p[0] === BACKEND_MAJOR ? +p[1] : -1; };
 const canEditEvents = () => backMinor() >= 1;
@@ -1524,6 +1535,11 @@ const ACT = {
   ev(el) { Object.assign(S.ui, { ev: wide() && S.ui.ev === el.dataset.id && el.closest('.row.cur') ? '' : el.dataset.id, dside: el.closest('.homecol') ? 'home' : '', evScope: 'one', detail: '', picker: '', adding: false, toast: null }); },
   evscope(el) { setScope(el.dataset.v); },
   corefold() { S.ui.coreMin = !S.ui.coreMin; save(); },
+  secfold(el) {
+    const k = el.dataset.v, sec = el.closest('.sec'), cur = sec && sec.querySelector('.row.cur');
+    if (S.ui.allMin[k]) delete S.ui.allMin[k]; else { S.ui.allMin[k] = true; if (cur) Object.assign(S.ui, { detail: '', ev: '', picker: '' }); }
+    save();
+  },
   refresh() { if (S.conn.url && navigator.onLine) sync(); },
   tick(el) { tickToggle(el.dataset.id); },
   grp(el) { S.ui.open[el.dataset.id] = !S.ui.open[el.dataset.id]; },

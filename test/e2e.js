@@ -1050,6 +1050,20 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     ok(doneN.indexOf('Task H4') >= 0 && doneN.indexOf('Task H7') >= 0 && doneN.indexOf('Task H8') < 0 && (await h.locator('.hdr .sub').textContent()).includes('Work'), 'Done stays listed, narrowed by the domain filter, and the sub line names the filter');
     await h.click('.chip[data-v="all"]'); await h.click('.fbtn'); await h.click('[data-a="group"][data-v="tier"]');
     ok((await names('Done')).indexOf('Task H8') >= 0, 'with the filter cleared, every done task is listed');
+    // each section folds from its header, stays folded after a reload, and a search shows it open
+    const doneSec = () => h.locator('.sec', { has: h.locator('.sh h2', { hasText: /^Done$/ }) });
+    const doneCount = await doneSec().locator('.sh > span').textContent();
+    await doneSec().locator('[data-a="secfold"]').click();
+    ok(await doneSec().locator('.row').count() === 0 && (await doneSec().locator('.sh > span').textContent()) === doneCount && (await doneSec().locator('[data-a="secfold"]').getAttribute('aria-expanded')) === 'false', 'a folded section hides its rows and keeps its count');
+    ok(await h.locator('.sec', { has: h.locator('.sh h2', { hasText: /^Active/ }) }).locator('.row').count() > 0, 'the other sections stay open');
+    await shot(h, 'p_all_folded');
+    await h.reload(); await tab(h, 'all');
+    ok(await doneSec().locator('.row').count() === 0, 'the fold is kept after a reload');
+    await h.fill('#q', 'task h8');
+    ok((await h.locator('#main .row .ttl').allTextContents()).join() === 'Task H8' && await h.locator('[data-a="secfold"]').count() === 0, 'a search shows folded sections open, with no fold buttons');
+    await h.fill('#q', '');
+    await doneSec().locator('[data-a="secfold"]').click();
+    ok(await doneSec().locator('.row').count() > 0, 'and the header opens it again');
     await h.fill('#q', 'task h5');
     ok((await h.locator('#main .row .ttl').allTextContents()).join() === 'Task H5', 'a search narrows the open part too');
     await h.fill('#q', '');
