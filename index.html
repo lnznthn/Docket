@@ -328,6 +328,15 @@ textarea.fld{padding:8px 12px;line-height:1.4;resize:none}
 }
 /* Inside Team HQ the tab strip already names the app; the name keeps its space, so nothing moves. */
 html.embed .side .logo{visibility:hidden}
+/* Pull to sync: the round marker that drops from under the header */
+.ptr{position:fixed;left:50%;top:0;z-index:4;width:36px;height:36px;margin-left:-18px;border-radius:50%;display:grid;place-items:center;background:var(--surface);color:var(--muted);border:1px solid var(--line);box-shadow:0 2px 8px rgba(0,0,0,.12);opacity:0;pointer-events:none;transform:translateY(-44px)}
+.ptr.arm,.ptr.spin{color:var(--accent)}
+.ptr.spin svg{animation:ptrspin .8s linear infinite}
+@keyframes ptrspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.ptr.spin svg{animation:none}}
+.ptr .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* The list itself does not bounce at its ends, so a pull from the top goes to the marker and not to the list. */
+.main{overscroll-behavior-y:none}
 </style>
 </head>
 <body>
@@ -342,7 +351,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.14.2', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.15.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -2079,6 +2088,92 @@ setInterval(() => { if (!document.hidden) sync(); }, 300000);
 const peers = 'BroadcastChannel' in window ? new BroadcastChannel('docket') : null;
 if (peers) { peers.onmessage = (e) => { if (e.data === 'open' && !parked) { parked = true; clearTimeout(syncTimer); render(); } }; peers.postMessage('open'); }
 function unpark() { parked = false; S = loadState(); keyEvents(); if (peers) peers.postMessage('open'); sync(); }
+// On a touch screen, dragging down from the top of the main scroll area syncs with the sheet. A single finger that starts on the area while it is scrolled
+// to the very top and moves down more than 10 px, further down than across, pulls a round marker down from under the header; any other move of more than
+// 10 px first leaves the touch to scrolling, swipes and taps. The marker follows the finger at half its distance and takes the accent colour past 64 px; letting go
+// there starts the sync and the marker spins until it is done (at least half a second, at most 35 seconds), and letting go short of it, or a cancelled
+// touch, puts the marker away. Fields, open sheets and dialogs, and a drag the app is already handling never start it, and a pull is ignored while one is syncing.
+function pullToSync(o) {
+  const box = document.createElement('div');
+  box.innerHTML = '<div class="ptr" aria-hidden="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="vh" role="status" aria-live="polite"></span></div>';
+  const el = box.firstChild;
+  document.body.appendChild(el);
+  const icon = el.querySelector('svg'), say = el.querySelector('.vh'), LINE = 64, SOFT = 110, EASE = 'transform .2s ease, opacity .2s ease';
+  let g = null, busyNow = false, armed = false;
+  function words(s) { if (say.textContent !== s) say.textContent = s; }
+  function away() {
+    el.classList.remove('arm', 'spin');
+    el.style.transition = EASE; el.style.opacity = '0'; el.style.transform = 'translateY(-44px)';
+  }
+  function done() { words('Synced'); away(); busyNow = false; }
+  function start() {
+    busyNow = true;
+    el.classList.add('arm', 'spin'); icon.style.transform = '';
+    el.style.transition = EASE; el.style.opacity = '1'; el.style.transform = 'translateY(4px)';
+    words('Syncing');
+    const t0 = Date.now();
+    let went;
+    try { went = o.run(); } catch (err) { went = false; }
+    if (went === false) {
+      words('Not connected'); el.classList.remove('arm', 'spin');
+      setTimeout(function () { away(); busyNow = false; }, 600);
+      return;
+    }
+    function check() {
+      const age = Date.now() - t0;
+      if ((!o.busy() && age >= 500) || age > 35000) done(); else setTimeout(check, 150);
+    }
+    setTimeout(check, 150);
+  }
+  document.addEventListener('touchstart', function (e) {
+    if (g && g.on) away();
+    g = null;
+    if (busyNow || e.touches.length !== 1 || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || o.blocked()) return;
+    const sc = o.scroller(e.target);
+    if (!sc || !o.atTop(sc)) return;
+    g = { sc: sc, x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, pull: 0 };
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!g) return;
+    if (e.touches.length !== 1) { if (g.on) away(); g = null; return; }
+    const t = e.touches[0], dx = t.clientX - g.x;
+    let dy = t.clientY - g.y;
+    if (!g.on) {
+      if (dy > 10 && dy > 1.5 * Math.abs(dx)) {
+        if (busyNow || o.blocked() || !o.atTop(g.sc)) { g = null; return; }
+        g.on = true; g.y = t.clientY; dy = 0;
+        el.style.top = o.top() + 'px'; el.style.transition = 'none';
+        el.classList.remove('arm', 'spin'); icon.style.transform = ''; armed = false;
+      } else { if (Math.abs(dx) > 10 || Math.abs(dy) > 10) g = null; return; }
+    }
+    if (e.cancelable) e.preventDefault();
+    const half = Math.max(0, dy) * 0.5, pull = half > SOFT ? SOFT + (half - SOFT) * 0.15 : half, prog = pull / LINE;
+    g.pull = pull;
+    el.style.transform = 'translateY(' + (pull - 44) + 'px)';
+    el.style.opacity = String(Math.min(1, prog * 1.4));
+    icon.style.transform = 'rotate(' + (prog * 270) + 'deg)';
+    if ((prog >= 1) !== armed) { armed = prog >= 1; if (armed) el.classList.add('arm'); else el.classList.remove('arm'); }
+    words(armed ? 'Release to sync' : 'Pull to sync');
+  }, { passive: false });
+  document.addEventListener('touchend', function () {
+    const d = g; g = null;
+    if (!d || !d.on) return;
+    if (d.pull >= LINE) start(); else away();
+  });
+  document.addEventListener('touchcancel', function () {
+    const d = g; g = null;
+    if (d && d.on) away();
+  });
+}
+pullToSync({
+  scroller: (t) => (t.closest && t.closest('#main') ? document.getElementById('main') : null),
+  atTop: (el) => el.scrollTop <= 0,
+  top: () => document.getElementById('main').getBoundingClientRect().top + 6,
+  run: () => { if (!S.conn.url || parked) return false; sync(); },
+  busy: () => S.busy,
+  // Not while a row is being held or swiped, a sheet is being dragged, or a sheet or its scrim is open.
+  blocked: () => !!(RO.d || (SW.drag && SW.drag.on) || (SD.d && SD.d.on) || document.querySelector('#app .sheet, #app .scrim')),
+});
 render();
 sync();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

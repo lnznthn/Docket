@@ -1269,6 +1269,47 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await G.ctx.close();
   }
 
+  // ---- dragging down from the top of the list syncs, as on a phone with no pull to refresh of its own; a short or sideways drag does not
+  {
+    const key7 = await req(API + '/_reset');
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' }), t = await ctx.newPage();
+    t.on('pageerror', (e) => errors.push(String(e)));
+    let syncs = 0;
+    t.on('request', (r) => { if (r.method() === 'POST' && r.url().startsWith(API) && /"action":"sync"/.test(r.postData() || '')) syncs++; });
+    await t.goto(APP);
+    await vis(t, '.stat').first().click(); await t.fill('#code', API + '#' + key7); await t.click('[data-a="connect"]'); await synced(t); await t.click('.sheet [data-a="setclose"]');
+    await add(t, 'Task A'); await t.keyboard.press('Enter');
+    await t.waitForFunction(() => !S.busy && !Object.keys(S.dirty).length, null, { timeout: 15000 });
+    const cdp = await ctx.newCDPSession(t);
+    const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type: type, touchPoints: type === 'touchEnd' ? [] : [{ x: x, y: y }] });
+    const drag = async (dx, dy) => {
+      const y0 = await t.evaluate(() => { const r = document.querySelector('#main .row').getBoundingClientRect(); return r.top + r.height / 2; }), x0 = 150;
+      await touch('touchStart', x0, y0);
+      for (let i = 1; i <= 10; i++) await touch('touchMove', x0 + dx * i / 10, y0 + dy * i / 10);
+      const mid = await t.evaluate(() => { const m = document.querySelector('.ptr'); return m ? m.style.opacity : null; });
+      await touch('touchEnd');
+      return mid;
+    };
+    const away = () => t.waitForFunction(() => { const m = document.querySelector('.ptr'); return m && m.style.opacity === '0' && !m.classList.contains('spin'); }, null, { timeout: 10000 });
+    ok(await t.locator('.ptr').count() === 1 && (await t.locator('.ptr').getAttribute('aria-hidden')) === 'false', 'the pull marker is in the page once, outside the list');
+    let before = syncs;
+    const midShort = await drag(0, 60); await sleep(700);
+    ok(syncs === before && +midShort > 0, 'a short drag from the top shows the marker and does not sync');
+    await away();
+    await drag(120, 20); await sleep(500);
+    ok(syncs === before, 'a sideways drag does not sync');
+    const midLong = await drag(0, 200);
+    ok(+midLong === 1 && await t.locator('.ptr.arm, .ptr.spin').count() === 1, 'a long drag arms the marker');
+    for (let i = 0; i < 50 && syncs === before; i++) await sleep(100);
+    ok(syncs === before + 1, 'letting go past the line syncs once: ' + (syncs - before));
+    await away();
+    ok((await t.locator('.ptr .vh').textContent()) === 'Synced', 'the marker ends on Synced and goes away');
+    await t.evaluate(() => { S.conn.url = ''; });
+    before = syncs; await drag(0, 200); await sleep(1000);
+    ok(syncs === before && (await t.locator('.ptr .vh').textContent()) === 'Not connected', 'with no connection the pull says Not connected and sends nothing');
+    await ctx.close();
+  }
+
   ok(errors.filter((e) => !/Framed by another site/.test(e)).length === 0, 'no script errors on any device: ' + errors.join(' | '));
   await browser.close();
   stop();
