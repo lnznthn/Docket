@@ -655,5 +655,32 @@ const today = localDay(new Date());
   ok(row('Tw2')[7] === 'Yes' && tab(sb, 'Index').rowsOf().some(r => r[0] === 'Tw2') && tab(sb, 'Changes').rowsOf().some(r => r[1] === 'Tw2'), 'back on the Buy list, an item reaches Index and Changes again');
 }
 
+// 24 five domains: Health and Studies travel through every way in, and an unknown domain still falls back
+{
+  const sb = load();
+  eq(sb.DOMAINS_, ['Work', 'Health', 'Studies', 'Admin', 'Personal'], 'the domains are Work, Health, Studies, Admin and Personal, in that order');
+  let d = sync(sb, { tasks: [task('Td1', 'Task A', { dom: 'Health' }), task('Td2', 'Task B', { dom: 'studies' }), task('Td3', 'Task C', { dom: 'Play' })] });
+  const dom = (id) => d.tasks.find(t => t.id === id).dom;
+  eq([dom('Td1'), dom('Td2'), dom('Td3')], ['Health', 'Studies', 'Personal'], 'a phone can send Health and Studies, in any case; an unknown domain falls back to Personal');
+  eq(tab(sb, 'Tasks').rowsOf().map(r => r[4]), ['Health', 'Studies', 'Personal'], 'the Domain column is written in readable words');
+  tab(sb, 'Inbox').append([[stamp(), 'Task D', '', 'Health', 'Out'], [stamp(), 'Task E', '', 'Studies', 'Desk']]);
+  tab(sb, 'Edits').append([['Td3', 'Domain', 'Studies', '', ''], ['Td1', 'Domain', 'Play', '', '']]);
+  tab(sb, 'Routines').append([['', 'Routine A', '', 'Active', 'Health', 'Out', '', 'After', '7', '', ''], ['', 'Routine B', '', 'Active', 'Play', 'Home', '', 'After', '7', '', '']]);
+  tab(sb, 'Rules').append([['word e', 'Domain', 'health', 'test', 'word'], ['word f', 'Domain', 'Studies', 'test', 'word']]);
+  d = sync(sb, { rules: [{ k: 'Keyword A', trait: 'Domain', value: 'Studies' }] });
+  eq(['Task D', 'Task E'].map(t => d.tasks.find(x => x.t === t).dom), ['Health', 'Studies'], 'Inbox rows take Health and Studies');
+  eq([dom('Td3'), dom('Td1')], ['Studies', 'Health'], 'an Edits row sets Studies; an unknown domain leaves the task as it was');
+  eq(tab(sb, 'Edits').rowsOf().map(r => r[3]), ['Done', 'Refused'], 'the unknown domain is refused');
+  ok(/Work, Health, Studies, Admin or Personal/.test(tab(sb, 'Edits').rowsOf()[1][4]), 'the refusal names the five domains');
+  eq(d.routines.map(r => r.dom), ['Health', 'Admin'], 'a routine takes Health; an unknown domain falls back to Admin');
+  eq(d.words.map(w => [w.k, w.value]), [['word e', 'Health'], ['word f', 'Studies']], 'guesser words can name Health and Studies');
+  ok(d.rules.some(r => r.k === 'keyword a' && r.trait === 'Domain' && r.value === 'Studies'), 'a correction to Studies is saved as a rule');
+  const st = tab(sb, 'Settings');
+  st.getRange(st.rowsOf().findIndex(r => r[0] === 'Block colours') + 2, 2).setValue('Health=10, Studies=9, Out=1');
+  eq(sync(sb).settings.colors, [['Health', '10'], ['Studies', '9'], ['Out', '1']], 'Block colours take Health and Studies');
+  d = sync(sb, { tasks: [task('Td4', 'Task F', { dom: 'Health', wh: 'Out', date: today, time: '09:00', cal: true }), task('Td5', 'Task G', { dom: 'Studies', wh: 'Desk', date: today, time: '10:00', cal: true })] });
+  eq(['Td4', 'Td5'].map(id => sb.cals[''].getEventById(d.tasks.find(t => t.id === id).eventId).getColor()), ['10', '9'], 'a Health or Studies block takes its colour');
+}
+
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
 process.exit(fails ? 1 : 0);

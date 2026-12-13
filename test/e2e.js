@@ -919,6 +919,8 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     ok((await h.locator('.hdr h1').textContent()) === 'Today' && (await h.locator('.hdr .sub').textContent()) === todaySub && await h.locator('.hdr [data-a="refresh"]').count() === 1, 'Home has its own header with today\'s date and Refresh');
     const menus = await h.locator('#main .tctl select').evaluateAll((els) => els.map((el) => el.dataset.c).join(','));
     ok(menus === 'tplace,tlaptop,tdom' && await h.locator('[data-c="trange"]').count() === 0 && await h.locator('.sug').count() === 0, 'Home\'s menus are place, laptop and domain, with no Days shown menu and no routine suggestions: ' + menus);
+    const domOpts = await h.locator('[data-c="tdom"] option').allTextContents();
+    ok(domOpts.join('|') === 'All|Work|Health|Studies|Admin|Personal', 'Home\'s Domain menu offers All and the five domains in order: ' + domOpts.join(', '));
     ok((await texts(h, '.sec .sh h2')).join('|') === 'In order' && (await h.locator('.sec .sh span').first().textContent()).trim() === '11', 'Home is one section, In order, counting its 11 items');
     let s = await seq(h, '#main');
     ok(DEF.every((t) => s.indexOf(t) >= 0) && s.length === DEF.length, 'Home holds the due task, the all-day and timed events, the timed task, the core and any-time ticks, Next up and Also fits: ' + s.join(', '));
@@ -1045,7 +1047,11 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     const qy = (await h.locator('#q').boundingBox()).y, cy = (await h.locator('.ctl .segs').boundingBox()).y;
     ok((await h.locator('.hdr h1').textContent()) === 'All' && await h.locator('.ctl .segs [data-a="group"]').count() === 3 && await h.locator('[data-a="filter"]').count() === 1 && qy < cy, 'All has the search field, then Group by and Filter');
     await h.click('[data-a="group"][data-v="domain"]');
-    await h.click('.fbtn'); await h.click('.chip[data-k="dom"][data-v="Work"]');
+    const DOMS = ['Work', 'Health', 'Studies', 'Admin', 'Personal'], domSecs = (await texts(h, '.sec .sh h2')).filter((x) => DOMS.indexOf(x) >= 0);
+    ok(domSecs.length >= 2 && domSecs.join() === DOMS.filter((x) => domSecs.indexOf(x) >= 0).join(), 'grouped by Domain, the sections follow Work, Health, Studies, Admin, Personal: ' + domSecs.join(', '));
+    await h.click('.fbtn');
+    ok((await h.locator('.chip[data-k="dom"]').evaluateAll((els) => els.map((el) => el.dataset.v))).join() === DOMS.join(), 'the Filter panel offers the five domains in order');
+    await h.click('.chip[data-k="dom"][data-v="Work"]');
     await shot(h, 'p_all_filtered');
     ok((await texts(h, '.sec .sh h2')).join('|') === 'Work|Done' && (await names('Work')).join() === 'Task H1', 'the Work filter grouped by Domain leaves one open section, then Done: ' + (await texts(h, '.sec .sh h2')).join(', '));
     const doneN = await names('Done');

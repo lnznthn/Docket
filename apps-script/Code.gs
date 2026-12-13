@@ -9,7 +9,7 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.14.0';
+var VERSION_ = '1.15.0';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
@@ -34,7 +34,7 @@ var DAY_HEAD_ = ['Date', 'Ticks', 'Picked', 'Finished', 'Named', 'Stamp'];
 var METHOD_HEAD_ = ['Date', 'Line', 'Approved'];
 
 var TIERS_ = ['Prio', 'Active', 'Archived'];
-var DOMAINS_ = ['Work', 'Personal', 'Admin'];
+var DOMAINS_ = ['Work', 'Health', 'Studies', 'Admin', 'Personal'];
 var WHERES_ = ['Phone', 'Desk', 'Home', 'Out'];
 var STATUSES_ = ['Open', 'Done', 'Dropped'];
 var RULE_TRAITS_ = ['Domain', 'Where', 'Buy'];
@@ -351,7 +351,7 @@ function applyEdits_(state, touched, warn) {
       case 't': if (!x) return refuse('A title cannot be blank.'); next = text_(x, 300); break;
       case 'status': next = pick_(x, STATUSES_, ''); if (!next) return refuse('Status must be Open, Done or Dropped.'); next = next.toLowerCase(); break;
       case 'tier': next = pick_(x, TIERS_, ''); if (!next) return refuse('Tier must be Prio, Active or Archived.'); break;
-      case 'dom': next = pick_(x, DOMAINS_, ''); if (!next) return refuse('Domain must be Work, Personal or Admin.'); break;
+      case 'dom': next = pick_(x, DOMAINS_, ''); if (!next) return refuse('Domain must be Work, Health, Studies, Admin or Personal.'); break;
       case 'wh': next = pick_(x, WHERES_, ''); if (!next) return refuse('Where must be Phone, Desk, Home or Out.'); break;
       case 'buy': if (x && !yes_(x) && !wishy_(x) && !/^(no|n|false|0)$/i.test(x)) return refuse('Buy must be Yes, Wish or No.'); t.wish = wishy_(x); next = yes_(x) || t.wish; break;
       case 'cal': case 'guessed': next = yes_(x); break;

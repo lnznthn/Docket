@@ -351,9 +351,9 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.15.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.16.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
-const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Personal', 'Admin'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
+const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Health', 'Studies', 'Admin', 'Personal'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -397,7 +397,7 @@ function loadState() {
       q: '', afterQ: '', toast: null, filterOpen: false, buyFocus: '', buySeg: 'buy', settings: false, code: '', skipped: {}, range: 'today', ev: '', selecting: false, sel: {}, rail: !!prefs.rail, coreMin: !!prefs.coreMin, allMin: prefs.allMin && typeof prefs.allMin === 'object' ? prefs.allMin : {}, split: +prefs.split >= 25 && +prefs.split <= 75 ? +prefs.split : 42 }
   };
 }
-const GROUPS = { tier: ['Prio', 'Active', 'Archived'], domain: ['Work', 'Personal', 'Admin'], where: ['Out', 'Home', 'Desk', 'Phone'] };
+const GROUPS = { tier: ['Prio', 'Active', 'Archived'], domain: DOMAINS, where: ['Out', 'Home', 'Desk', 'Phone'] };
 const keyEvents = () => S.events.forEach((e) => { if (!e.key) { e.od = e.date; e.ot = e.time || ''; e.key = e.id + '|' + e.od + '|' + e.ot; } });
 let S = loadState(), parked = false;
 keyEvents();
@@ -430,7 +430,7 @@ function setStatus(t, status) {
 
 // The words come from the sheet's Rules tab, as rows with a Match (S.words); this code holds only how they match.
 // When words for two values of one trait are found, the value earlier in this list wins.
-const FIRST = { Domain: ['Work', 'Admin', 'Personal'], Where: ['Phone', 'Out', 'Desk', 'Home'] };
+const FIRST = { Domain: ['Work', 'Health', 'Studies', 'Admin', 'Personal'], Where: ['Phone', 'Out', 'Desk', 'Home'] };
 function guess(text) {
   const s = ' ' + norm(text) + ' ';
   const SUF = '(e|s|es|d|ed|ing)?';
@@ -837,7 +837,7 @@ function viewModel(D, q) {
   const fKeys = ['dom', 'wh', 'mode', 'tier', 'guess'], fCount = fKeys.reduce((n, k) => n + (F[k] || []).length, 0), fWords = fKeys.reduce((a, k) => a.concat(F[k] || []), []);
   const pool = D.heads.filter(pass);
   const grp = GROUPS[S.ui.group] ? S.ui.group : 'tier', KEY = { tier: (t) => X[t.id].etier, domain: (t) => t.dom, where: (t) => t.wh }[grp];
-  const RANK = { Prio: 0, Active: 1, Archived: 2 }, DOMR = { Work: 0, Personal: 1, Admin: 2 }, sorter = byDue(D);
+  const RANK = { Prio: 0, Active: 1, Archived: 2 }, DOMR = { Work: 0, Health: 1, Studies: 2, Admin: 3, Personal: 4 }, sorter = byDue(D);
   const byPrio = (a, b) => (RANK[X[a.id].etier] - RANK[X[b.id].etier]) || (X[a.id].etier === 'Prio' ? sorter(a, b) : 0) || (DOMR[a.dom] - DOMR[b.dom]);
   const whOk = (g) => (!any('wh') || has('wh', g)) && (!any('mode') || has('mode', g === 'Phone' || g === 'Desk' ? 'Online' : 'Physical'));
   const guessMode = any('guess'), listAll = guessMode || !!q, o = { chain: grp !== 'where', confirm: guessMode };
@@ -1034,7 +1034,7 @@ function todayCtlHtml(C, noRange) {
   const sel = (k, label, opts, cur) => '<select data-c="' + k + '" aria-label="' + label + '">' + opts.map((o) => '<option value="' + esc(o[0]) + '"' + (o[0] === cur ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select>';
   let h = noRange ? '' : sel('trange', 'Days shown', Object.keys(RANGES).map((k) => [k, RANGES[k][0]]), RANGES[S.ui.range] ? S.ui.range : 'today');
   if (C) h += sel('tplace', 'Where you are', [['auto', (C.place === 'out' ? 'Out' : 'Home') + ' (auto)'], ['home', 'Home'], ['out', 'Out']], C.manual ? C.place : 'auto')
-    + sel('tlaptop', 'Laptop', [['on', 'Laptop'], ['off', 'No laptop']], C.laptop ? 'on' : 'off') + sel('tdom', 'Domain', [['', 'All'], ['Work', 'Work'], ['Personal', 'Personal'], ['Admin', 'Admin']], C.dom);
+    + sel('tlaptop', 'Laptop', [['on', 'Laptop'], ['off', 'No laptop']], C.laptop ? 'on' : 'off') + sel('tdom', 'Domain', [['', 'All']].concat(DOMAINS.map((d) => [d, d])), C.dom);
   return '<div class="ctl tctl">' + h + '</div>';
 }
 function headerHtml(title, sub, refresh) {

@@ -1,8 +1,20 @@
 # Docket
 
-Docket is a personal task list that runs in a browser on a phone and on a computer. Every task carries three traits: a tier (Prio, Active, Archived), a domain (Work, Personal, Admin) and a where (Phone, Desk, Home, Out). Capture takes a title only. The app guesses the traits from the title, marks each guess with a question mark, and keeps a correction as a rule for next time.
+Docket is a personal task list that runs in a browser on a phone and on a computer. Every task carries three traits: a tier (Prio, Active, Archived), a domain (Work, Health, Studies, Admin, Personal) and a where (Phone, Desk, Home, Out). Capture takes a title only. The app guesses the traits from the title, marks each guess with a question mark, and keeps a correction as a rule for next time.
 
 The data lives in a Google Sheet that you own. The app keeps a full copy on each device, works without signal, and syncs when it can.
+
+## Domains
+
+A task's domain is the first of these tests that fits it:
+
+1. A venture or an outside counterparty owns the outcome: **Work**.
+2. It is about the owner's body or care (gym, checkups, medicine, labs, health insurance): **Health**.
+3. It is structured learning: **Studies**.
+4. It restores or keeps a baseline and recurs (chores, bills, finance upkeep, household restocking, pet supplies, barber visits): **Admin**.
+5. Anything else that moves something forward: **Personal**.
+
+The guesser follows the same order: when a title holds words for two domains, the one earlier in this list wins. A title with no domain word is guessed as Personal.
 
 ## What it does
 
