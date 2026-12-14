@@ -9,25 +9,25 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.15.0';
+var VERSION_ = '1.16.0';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
-  'Position', 'Reason', 'Pairs with', 'Soft date', 'Lead days', 'Assessed at', 'Picked on'];
+  'Position', 'Reason', 'Pairs with', 'Soft date', 'Lead days', 'Assessed at', 'Picked on', 'Show from', 'Target week'];
 // The same order as TASK_HEAD_: the name each column has in a request or a reply.
 var TASK_KEYS_ = ['id', 't', 'status', 'tier', 'dom', 'wh', 'place', 'buy', 'label', 'chain', 'after', 'date', 'time',
   'cal', 'dur', 'eventId', 'remId', 'notes', 'guessed', 'src', 'routine', 'created', 'updated', 'doneAt',
-  'pos', 'why', 'pair', 'soft', 'lead', 'assessed', 'pick'];
+  'pos', 'why', 'pair', 'soft', 'lead', 'assessed', 'pick', 'from', 'week'];
 var ROUTINE_HEAD_ = ['ID', 'Title', 'Steps', 'Tier', 'Domain', 'Where', 'Place', 'Cadence', 'Every', 'Next due', 'On'];
 var RULE_HEAD_ = ['Keyword', 'Trait', 'Value', 'Origin', 'Match'];
 var INBOX_HEAD_ = ['Added', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'After', 'Due date', 'Due time', 'Notes', 'Unconfirmed traits', 'Status',
-  'Task ID', 'Calendar block', 'Block length'];
+  'Task ID', 'Calendar block', 'Block length', 'Show from', 'Target week'];
 var EDIT_HEAD_ = ['Task ID', 'Field', 'New value', 'Status', 'Note'];
 var SET_HEAD_ = ['Setting', 'Value', 'What it does'];
 var BROWSE_HEAD_ = ['ID', 'Title', 'Shown tier', 'Tier', 'Domain', 'Where', 'Mode', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Actionable',
-  'Due date', 'Due time', 'Calendar block', 'Notes', 'Unconfirmed traits', 'Source', 'Created', 'Updated'];
+  'Due date', 'Due time', 'Calendar block', 'Notes', 'Unconfirmed traits', 'Source', 'Created', 'Updated', 'Show from', 'Target week'];
 var ORDER_HEAD_ = ['Task ID', 'Position', 'Reason', 'Pairs with', 'Soft date', 'Lead days', 'Status', 'Note'];
-var INDEX_HEAD_ = ['ID', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Actionable', 'Due date', 'Due time', 'Position', 'Pairs with', 'Soft date', 'Lead days', 'Assessed at'];
+var INDEX_HEAD_ = ['ID', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Actionable', 'Due date', 'Due time', 'Position', 'Pairs with', 'Soft date', 'Lead days', 'Assessed at', 'Show from', 'Target week'];
 var EVENT_HEAD_ = ['Key', 'Title', 'Date', 'Time', 'End', 'Calendar', 'Location', 'Change', 'Changed at', 'Was'];
 var CHANGE_HEAD_ = ['Kind', 'ID', 'Title', 'Tier', 'Domain', 'Where', 'Place', 'Label', 'Waits for', 'Due date', 'Notes', 'When'];
 var DAY_HEAD_ = ['Date', 'Ticks', 'Picked', 'Finished', 'Named', 'Stamp'];
@@ -43,7 +43,7 @@ var MATCHES_ = ['word', 'start', 'buy'];
 // Edits tab: the Field names the owner or the assistant may write, and the task key each one changes.
 var EDIT_FIELDS_ = { 'Title': 't', 'Status': 'status', 'Tier': 'tier', 'Domain': 'dom', 'Where': 'wh', 'Place': 'place', 'Buy': 'buy', 'Label': 'label',
   'Chain': 'chain', 'Waits for': 'after', 'Due date': 'date', 'Due time': 'time', 'Calendar block': 'cal', 'Block length': 'dur', 'Notes': 'notes',
-  'Unconfirmed traits': 'guessed', 'Reminder ID': 'remId' };
+  'Unconfirmed traits': 'guessed', 'Reminder ID': 'remId', 'Show from': 'from', 'Target week': 'week' };
 var SETTINGS_ = [
   ['Calendars to show', '', 'Calendar IDs whose events appear on Today, separated by commas. Blank means your main calendar.'],
   ['Block calendar', '', 'Calendar ID that receives a task\'s calendar block. Blank means your main calendar.'],
@@ -82,6 +82,9 @@ function timeOk_(v) { var m = /^(\d{1,2}):(\d{2})/.exec(v); return m && +m[1] < 
 // A cell that Sheets turned into a date or a time (when a column lost its text format) still reads as the text the app expects.
 function cellDate_(v) { return v instanceof Date ? ymd_(v) : dateOk_(s_(v)); }
 function cellTime_(v) { return v instanceof Date ? hm_(v) : timeOk_(s_(v)); }
+// Target week is the Monday of a week. Any day of that week is taken and moved back to its Monday, so a Wednesday written by mistake still names the right week.
+function monday_(ymd) { if (!ymd) return ''; var p = ymd.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); return addDaysYmd_(ymd, -((d.getUTCDay() + 6) % 7)); }
+function cellWeek_(v) { return monday_(cellDate_(v)); }
 
 /* ---------- setup ---------- */
 
@@ -220,12 +223,13 @@ function taskOf_(v, row) {
     wh: pick_(v[5], WHERES_, 'Phone'), place: s_(v[6]), buy: yes_(v[7]) || wishy_(v[7]), wish: wishy_(v[7]), label: s_(v[8]), chain: s_(v[9]), after: s_(v[10]), date: cellDate_(v[11]), time: cellTime_(v[12]),
     cal: yes_(v[13]), dur: Number(v[14]) || 60, eventId: s_(v[15]), remId: s_(v[16]), notes: String(v[17] == null ? '' : v[17]), guessed: yes_(v[18]), src: s_(v[19]),
     routine: s_(v[20]), created: s_(v[21]), updated: s_(v[22]), doneAt: s_(v[23]),
-    pos: s_(v[24]), why: s_(v[25]), pair: s_(v[26]), soft: cellDate_(v[27]), lead: s_(v[28]), assessed: s_(v[29]), pick: cellDate_(v[30]), _row: row };
+    pos: s_(v[24]), why: s_(v[25]), pair: s_(v[26]), soft: cellDate_(v[27]), lead: s_(v[28]), assessed: s_(v[29]), pick: cellDate_(v[30]),
+    from: cellDate_(v[31]), week: cellWeek_(v[32]), _row: row };
 }
 function rowOf_(t) {
   return [t.id, t.t, t.status === 'done' ? 'Done' : t.status === 'dropped' ? 'Dropped' : 'Open', t.tier, t.dom, t.wh, t.place, buyCell_(t), t.label, t.chain, t.after, t.date, t.time,
     flag_(t.cal), t.cal ? String(t.dur || 60) : '', t.eventId, t.remId, t.notes, flag_(t.guessed), t.src, t.routine, t.created, t.updated, t.doneAt,
-    t.pos, t.why, t.pair, t.soft, t.lead, t.assessed, t.pick];
+    t.pos, t.why, t.pair, t.soft, t.lead, t.assessed, t.pick, t.from, t.week];
 }
 /** Every task in the tab, by ID. A second row with an ID already seen is ignored and reported. */
 function readTasks_() {
@@ -235,6 +239,12 @@ function readTasks_() {
     if (sh.getMaxColumns() < TASK_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), TASK_HEAD_.length - sh.getMaxColumns());
     sh.getRange(1, 25, 1, TASK_HEAD_.length - 24).setValues([TASK_HEAD_.slice(24)]).setFontWeight('bold');
     sh.getRange(1, 25, sh.getMaxRows(), TASK_HEAD_.length - 24).setNumberFormat('@');
+  }
+  // A tab made before 1.16.0 has 31 columns; Show from and Target week are added here the same way.
+  if (s_(sh.getRange(1, 32).getValue()) !== TASK_HEAD_[31]) {
+    if (sh.getMaxColumns() < TASK_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), TASK_HEAD_.length - sh.getMaxColumns());
+    sh.getRange(1, 32, 1, TASK_HEAD_.length - 31).setValues([TASK_HEAD_.slice(31)]).setFontWeight('bold');
+    sh.getRange(1, 32, sh.getMaxRows(), TASK_HEAD_.length - 31).setNumberFormat('@');
   }
   if (last > 1) {
     sh.getRange(2, 1, last - 1, TASK_HEAD_.length).getValues().forEach(function (v, i) {
@@ -273,7 +283,8 @@ function cleanTask_(x) {
     date: date, time: time, cal: !!x.cal && !!date && !!time, dur: [30, 60, 120].indexOf(Number(x.dur)) >= 0 ? Number(x.dur) : 60, eventId: text_(x.eventId, 200).trim(),
     remId: text_(x.remId, 200).trim(), notes: text_(x.notes, 4000), guessed: !!x.guessed, src: text_(x.src, 20).trim() || 'app', routine: text_(x.routine, 40).trim(),
     created: text_(x.created, 30).trim() || now_(), updated: text_(x.updated, 30).trim() || now_(), doneAt: status === 'open' ? '' : (text_(x.doneAt, 30).trim() || now_()),
-    pick: x.pick == null ? null : dateOk_(s_(x.pick)) };   // null: an older copy of the app sent no pick, so upsert_ keeps the stored one
+    pick: x.pick == null ? null : dateOk_(s_(x.pick)),   // null: an older copy of the app sent no pick, so upsert_ keeps the stored one
+    from: x.from == null ? null : dateOk_(s_(x.from)), week: x.week == null ? null : monday_(dateOk_(s_(x.week))) };   // null, as for pick: kept from the row
 }
 /** True when making `id` wait for `after` would close a loop. */
 function loops_(byId, id, after) {
@@ -291,6 +302,9 @@ function upsert_(state, incoming, touched, warn) {
     // Only Order rows write these six; whatever a phone sends for them is dropped.
     ['pos', 'why', 'pair', 'soft', 'lead', 'assessed'].forEach(function (k) { t[k] = have ? have[k] : ''; });
     if (t.pick === null) t.pick = have ? have.pick : '';
+    // A copy of the app from before 1.17.0 sends neither Show from nor Target week: the stored ones stay.
+    if (t.from === null) t.from = have ? have.from : '';
+    if (t.week === null) t.week = have ? have.week : '';
     // A copy of the app from before 1.14.0 sends no wish: a Buy item keeps the list it was on.
     if (t.wish === null) t.wish = !!(have && have.wish) && t.buy;
     if (t.after && (t.after === t.id || loops_(state.byId, t.id, t.after))) { t.after = ''; warn.push('"' + t.t + '" would have waited on itself, so its waits-for link was removed.'); }
@@ -308,9 +322,10 @@ function applyInbox_(state, touched, warn) {
   if (last < 2) return;
   // A sheet set up before 1.3.0 gets the Task ID, Calendar block and Block length columns here, so pasting a newer Code.gs is enough.
   if (sh.getMaxColumns() < INBOX_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), INBOX_HEAD_.length - sh.getMaxColumns());
-  if (s_(sh.getRange(1, 16).getValue()) !== 'Task ID') {
+  // A sheet set up before 1.16.0 gets Show from and Target week the same way.
+  if (s_(sh.getRange(1, 16).getValue()) !== 'Task ID' || s_(sh.getRange(1, 19).getValue()) !== 'Show from') {
     sh.getRange(1, 1, 1, INBOX_HEAD_.length).setValues([INBOX_HEAD_]).setFontWeight('bold');
-    sh.getRange(1, 16, sh.getMaxRows(), 3).setNumberFormat('@');
+    sh.getRange(1, 16, sh.getMaxRows(), INBOX_HEAD_.length - 15).setNumberFormat('@');
   }
   var rows = sh.getRange(2, 1, last - 1, INBOX_HEAD_.length).getValues(), made = {}, pending = [];
   rows.forEach(function (v, i) {
@@ -318,7 +333,10 @@ function applyInbox_(state, touched, warn) {
     var date = cellDate_(v[10]), stamp = now_(), mins = Number(s_(v[17]));
     var t = { id: newId_(), t: text_(v[1], 300).trim(), status: 'open', tier: pick_(v[2], TIERS_, 'Active'), dom: pick_(v[3], DOMAINS_, 'Personal'), wh: pick_(v[4], WHERES_, 'Phone'),
       place: text_(v[5], 120).trim(), buy: yes_(v[6]) || wishy_(v[6]), wish: wishy_(v[6]), label: text_(v[7], 60).trim(), chain: text_(v[8], 80).trim(), after: '', date: date, time: date ? cellTime_(v[11]) : '',
-      cal: false, dur: [30, 60, 120].indexOf(mins) >= 0 ? mins : 60, eventId: '', remId: '', notes: text_(v[12], 4000), guessed: yes_(v[13]) || !s_(v[3]) || !s_(v[4]), src: s_(v[3]) && s_(v[4]) ? 'Claude' : 'Inbox:' + (s_(v[3]) ? '' : 'd') + (s_(v[4]) ? '' : 'w'), routine: '', created: stamp, updated: stamp, doneAt: '', pos: '', why: '', pair: '', soft: '', lead: '', assessed: '', pick: '' };
+      cal: false, dur: [30, 60, 120].indexOf(mins) >= 0 ? mins : 60, eventId: '', remId: '', notes: text_(v[12], 4000), guessed: yes_(v[13]) || !s_(v[3]) || !s_(v[4]), src: s_(v[3]) && s_(v[4]) ? 'Claude' : 'Inbox:' + (s_(v[3]) ? '' : 'd') + (s_(v[4]) ? '' : 'w'), routine: '', created: stamp, updated: stamp, doneAt: '', pos: '', why: '', pair: '', soft: '', lead: '', assessed: '', pick: '',
+      from: cellDate_(v[18]), week: cellWeek_(v[19]) };
+    if (s_(v[18]) && !t.from) warn.push('Inbox: "' + t.t + '" has a Show from that is not YYYY-MM-DD, so it shows at once.');
+    if (s_(v[19]) && !t.week) warn.push('Inbox: "' + t.t + '" has a Target week that is not YYYY-MM-DD, so it has none.');
     t.cal = yes_(v[16]) && !!t.date && !!t.time;   // a block needs a day and a time
     while (state.byId[t.id]) t.id = newId_();
     state.byId[t.id] = t; state.list.push(t); touched[t.id] = true;
@@ -355,7 +373,8 @@ function applyEdits_(state, touched, warn) {
       case 'wh': next = pick_(x, WHERES_, ''); if (!next) return refuse('Where must be Phone, Desk, Home or Out.'); break;
       case 'buy': if (x && !yes_(x) && !wishy_(x) && !/^(no|n|false|0)$/i.test(x)) return refuse('Buy must be Yes, Wish or No.'); t.wish = wishy_(x); next = yes_(x) || t.wish; break;
       case 'cal': case 'guessed': next = yes_(x); break;
-      case 'date': next = v[2] instanceof Date ? ymd_(v[2]) : dateOk_(x); if (x && !next) return refuse('A date is written YYYY-MM-DD.'); break;
+      case 'date': case 'from': next = v[2] instanceof Date ? ymd_(v[2]) : dateOk_(x); if (x && !next) return refuse('A date is written YYYY-MM-DD.'); break;
+      case 'week': next = monday_(v[2] instanceof Date ? ymd_(v[2]) : dateOk_(x)); if (x && !next) return refuse('Target week is the Monday of the week, written YYYY-MM-DD.'); break;
       case 'time': next = v[2] instanceof Date ? hm_(v[2]) : timeOk_(x); if (x && !next) return refuse('A time is written HH:MM.'); break;
       case 'dur': next = Number(x); if ([30, 60, 120].indexOf(next) < 0) return refuse('Block length is 30, 60 or 120 minutes.'); break;
       case 'after':
@@ -707,6 +726,13 @@ function waiter_(list) {
   list.forEach(function (t) { byId[t.id] = t; });
   return function (t) { var seen = {}, cur = byId[t.after]; while (cur && !seen[cur.id]) { if (cur.status === 'open') return cur; seen[cur.id] = true; cur = byId[cur.after]; } return null; };
 }
+// A script-written tab with an older head gets the current one when it is rewritten.
+function head_(sh, head) {
+  if (sh.getRange(1, 1, 1, head.length).getValues()[0].map(s_).join('|') === head.join('|')) return;
+  if (sh.getMaxColumns() < head.length) sh.insertColumnsAfter(sh.getMaxColumns(), head.length - sh.getMaxColumns());
+  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold');
+  sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@');
+}
 // Replaces rows 2 onward of a script-written tab.
 function fill_(sh, width, rows) {
   var last = sh.getLastRow();
@@ -719,19 +745,15 @@ function writeBrowse_(list) {
   var rows = list.filter(function (t) { return t.status === 'open'; }).map(function (t) {
     var w = waits(t), shown = t.date && t.date <= limit ? 'Prio' : t.tier;
     return [t.id, t.t, shown, t.tier, t.dom, t.wh, t.wh === 'Phone' || t.wh === 'Desk' ? 'Online' : 'Physical', t.place, buyCell_(t), t.label, t.chain, w ? w.t : '', w ? 'Waiting' : 'Yes',
-      t.date, t.time, flag_(t.cal), t.notes, flag_(t.guessed), t.src, t.created, t.updated];
+      t.date, t.time, flag_(t.cal), t.notes, flag_(t.guessed), t.src, t.created, t.updated, t.from, t.week];
   });
+  head_(sh, BROWSE_HEAD_);
   fill_(sh, BROWSE_HEAD_.length, rows);
 }
 /** What the assistant reads: open tasks in its own order, without notes. Placed tasks come first by Position; the rest follow, oldest first. Wish items are never planned, so they stay out. */
 function writeIndex_(list) {
   var sh = tab_('Index', INDEX_HEAD_), waits = waiter_(list);
-  // An Index written with an older head gets the current one when it is rewritten.
-  if (s_(sh.getRange(1, INDEX_HEAD_.length).getValue()) !== INDEX_HEAD_[INDEX_HEAD_.length - 1]) {
-    if (sh.getMaxColumns() < INDEX_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), INDEX_HEAD_.length - sh.getMaxColumns());
-    sh.getRange(1, 1, 1, INDEX_HEAD_.length).setValues([INDEX_HEAD_]).setFontWeight('bold');
-    sh.getRange(1, 1, sh.getMaxRows(), INDEX_HEAD_.length).setNumberFormat('@');
-  }
+  head_(sh, INDEX_HEAD_);
   var open = list.filter(function (t) { return t.status === 'open' && !t.wish; }).sort(function (a, b) {
     var pa = a.pos !== '', pb = b.pos !== '';
     if (pa !== pb) return pa ? -1 : 1;
@@ -739,7 +761,7 @@ function writeIndex_(list) {
     return a.created < b.created ? -1 : a.created > b.created ? 1 : 0;
   });
   fill_(sh, INDEX_HEAD_.length, open.map(function (t) {
-    return [t.id, t.t, t.tier, t.dom, t.wh, t.place, buyCell_(t), t.label, waits(t) ? 'Waiting' : 'Yes', t.date, t.time, t.pos, t.pair, t.soft, t.lead, t.assessed];
+    return [t.id, t.t, t.tier, t.dom, t.wh, t.place, buyCell_(t), t.label, waits(t) ? 'Waiting' : 'Yes', t.date, t.time, t.pos, t.pair, t.soft, t.lead, t.assessed, t.from, t.week];
   }));
 }
 
@@ -784,7 +806,7 @@ function trackEvents_(events) {
 /** What happened since the assistant last saved an order (script property ORDER_MARK), for it to read. Rewritten on every sync and tick. */
 function writeChanges_(list) {
   var sh = tab_('Changes', CHANGE_HEAD_), ev = tab_('Events', EVENT_HEAD_), mark = PropertiesService.getScriptProperties().getProperty('ORDER_MARK') || '';
-  var byId = {}, waits = waiter_(list), made = { New: [], Edited: [], Unblocked: [], Closed: [], Events: [] };
+  var byId = {}, waits = waiter_(list), made = { New: [], Edited: [], Unblocked: [], Closed: [], Events: [] }, today = ymd_(new Date());
   list.forEach(function (t) { byId[t.id] = t; });
   var row = function (kind, t, when) { var w = waits(t); return [kind, t.id, t.t, t.tier, t.dom, t.wh, t.place, t.label, w ? w.t : '', t.date, t.notes, when]; };
   list.forEach(function (t) {
@@ -794,6 +816,8 @@ function writeChanges_(list) {
       if (!t.assessed) made.New.push(row('New', t, t.updated));
       else if (t.updated > t.assessed) made.Edited.push(row('Edited', t, t.updated));
       else if (prev && prev.status !== 'open' && prev.doneAt > t.assessed) made.Unblocked.push(row('Unblocked', t, t.updated));
+      // A task held back by Show from comes back on that date by itself; it is Unblocked when it was last ranked before it came back.
+      else if (t.from && t.from <= today && !isNaN(Date.parse(t.assessed)) && t.from > ymd_(new Date(t.assessed))) made.Unblocked.push(row('Unblocked', t, t.from));
     } else if (mark && t.doneAt > mark) made.Closed.push(row('Closed', t, t.doneAt));
   });
   var last = ev.getLastRow();

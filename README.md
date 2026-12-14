@@ -24,6 +24,8 @@ The guesser follows the same order: when a title holds words for two domains, th
 - **All** groups open tasks by tier, domain or where, with filters, and searches everything, including tasks that are done or dropped. Grouping by where puts errands in the order of their places, so one trip covers them.
 - A task can wait for one other task. A chain of such steps shows only its first unfinished step as actionable.
 - **Select** ticks several tasks so one choice changes all of them: tier, domain, where, date, done or dropped, with Undo.
+- **Show from** holds a task back until a date: before it the task shows only under Later in All, and on the date it returns by itself. A task due by then shows anyway.
+- **Target week** names the Monday of the week a task should be finished in. During that week it sits in a This week section on Home, apart from the day's lists; a dated goal shows on its day. A goal still open after its week carries over into Next up every day, marked Carried over, until it is done. The details set it with one tap: This week, Next week or No week.
 - Routines come due as suggestions to accept or skip. They never add tasks by themselves.
 - A task with a date and a time can block that time on Google Calendar. Moving the event moves the task. Blocks can take a colour by where and domain, set in the Settings tab (Block colours).
 - A calendar event can stand for tasks: a line `Docket: <ID>, <ID>` in its description links them. Ticking an event with one task closes that task; an event with several opens them under it to tick one by one. The tasks keep their own rows too.
@@ -52,16 +54,16 @@ The app updates by itself the next time it opens with signal. When `apps-script/
 
 | Tab | Purpose |
 | --- | --- |
-| Tasks | One row per task. The app is the usual way to change it. Seven columns at the end (Position, Reason, Pairs with, Soft date, Lead days, Assessed at, Picked on) hold the saved order and the day's pick; only Picked on comes from the app. |
+| Tasks | One row per task. The app is the usual way to change it. Seven columns (Position, Reason, Pairs with, Soft date, Lead days, Assessed at, Picked on) hold the saved order and the day's pick; only Picked on comes from the app. The last two, Show from and Target week (a Monday), come from the app, the Inbox or Edits. |
 | Routines | One row per routine: title, optional steps separated by `>`, traits, cadence (`Fixed` or `After`), and every (a number of days, or weekday names for `Fixed`). |
 | Rules | Keyword, trait, value, origin and match. With Match blank, the keyword counts anywhere in a title and the longest one found wins; corrections made in the app land here. Rows with a Match are the words the app guesses from: `word` (a whole word, with an ending such as -s, -ed or -ing), `start` (the same, as the title's first word only) or `buy` (a whole word in a Buy item, where Phone means order online). A blank-Match row outranks any word. |
 | Settings | Calendars to show, the calendar that receives blocks, the day counts the app uses, the two Reminders list names, and Block colours (such as `Out=1, Work=2`: Where or Domain names with a Google Calendar colour ID, first fit wins). The Today rows are Core (items separated by commas; `Name @ Place` is an outing), Core divider, Any time today, Core days (`Daily`, or names such as `Mon-Sat`) and Top section (tasks). |
-| Inbox | Rows added here become tasks at the next sync or within 10 minutes. An assistant or a script can write here without touching the Tasks tab. A row can switch on a calendar block and its length; the new task's ID is written back next to the row. |
-| Edits | Task ID, field and new value. Each row is applied once and marked Done or Refused with a reason. A row with Task ID `Core`, Field `Tick` or `Untick` and the item's name ticks the day's core from outside the app. |
+| Inbox | Rows added here become tasks at the next sync or within 10 minutes. An assistant or a script can write here without touching the Tasks tab. A row can switch on a calendar block and its length, and set Show from and Target week (YYYY-MM-DD; a Target week on any day is stored as its Monday); the new task's ID is written back next to the row. |
+| Edits | Task ID, field and new value (Show from and Target week included; a blank value clears them). Each row is applied once and marked Done or Refused with a reason. A row with Task ID `Core`, Field `Tick` or `Untick` and the item's name ticks the day's core from outside the app. |
 | Browse | A readable copy of the open tasks, rewritten after each change. |
 | Order | Rows an assistant appends to rank tasks: Task ID, Position, Reason, Pairs with, Soft date, Lead days. A blank cell keeps the stored value, a single hyphen clears it. A row with Task ID `Outline` names the day's tasks in its Reason cell. Each row is applied once and marked Done or Refused with a note. |
-| Index | A copy of the open tasks with their saved order, rewritten after each change, for the assistant to read. |
-| Changes | What is new or different since the assistant last ranked: new, edited and unblocked tasks, closed tasks, and calendar events added, moved or cancelled. Rewritten at each sync. |
+| Index | A copy of the open tasks with their saved order, Show from and Target week, rewritten after each change, for the assistant to read. |
+| Changes | What is new or different since the assistant last ranked: new, edited and unblocked tasks (a task whose Show from date has come counts as unblocked), closed tasks, and calendar events added, moved or cancelled. Rewritten at each sync. |
 | Events | The script's snapshot of the next seven days of calendar events, with a note when one was added, moved or cancelled. |
 | Day | One row per date: the core ticks from the app, the tasks picked and finished that day, and the outline the assistant named. |
 | Method | Free-form lines the assistant keeps about how it ranks (date, line, approved). The script never reads it. |

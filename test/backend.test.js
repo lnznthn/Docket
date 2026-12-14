@@ -682,5 +682,74 @@ const today = localDay(new Date());
   eq(['Td4', 'Td5'].map(id => sb.cals[''].getEventById(d.tasks.find(t => t.id === id).eventId).getColor()), ['10', '9'], 'a Health or Studies block takes its colour');
 }
 
+// 25 Show from and Target week: two task columns, through the phone, Inbox and Edits, onto Index and Browse; a held task that comes back is Unblocked in Changes
+{
+  const sb = load();
+  const addD = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
+  const mondayOf = (ymd) => { const p = ymd.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return localDay(d); };
+  const tasks = tab(sb, 'Tasks');
+  eq(tasks.getRange(1, 32, 1, 2).getValues()[0], ['Show from', 'Target week'], 'Tasks has Show from and Target week at the end');
+  const later = addD(30), wk = mondayOf(today), wed = addD(((3 - new Date().getDay()) + 7) % 7);
+  let d = sync(sb, { tasks: [task('Tf1', 'Task A', { from: later }), task('Tf2', 'Task B', { week: wed }), task('Tf3', 'Task C', { from: 'soon', week: 'next' })] });
+  const get = (id) => d.tasks.find(t => t.id === id);
+  eq([get('Tf1').from, get('Tf1').week], [later, ''], 'a phone sets Show from');
+  eq(get('Tf2').week, mondayOf(wed), 'a Target week on any day of the week is kept as its Monday');
+  eq([get('Tf3').from, get('Tf3').week], ['', ''], 'values that are not dates are dropped');
+  eq(tasks.rowsOf().find(r => r[0] === 'Tf1').slice(31, 33), [later, ''], 'the row holds the two cells as text');
+  d = sync(sb, { tasks: [{ id: 'Tf1', t: 'Task A2', status: 'open', updated: stamp(2) }] });
+  eq([get('Tf1').t, get('Tf1').from], ['Task A2', later], 'a copy of the app that sends neither field keeps the stored ones');
+  d = sync(sb, { tasks: [task('Tf1', 'Task A2', { from: '', updated: stamp(3) })] });
+  eq(get('Tf1').from, '', 'a blank Show from from the app clears it');
+
+  // Inbox: an older tab gains the columns; a bad value is reported and ignored
+  const inbox = tab(sb, 'Inbox');
+  delete inbox.cells['1,19']; delete inbox.cells['1,20'];
+  inbox.append([[stamp(), 'Task D', '', 'Admin', 'Home', '', '', '', '', '', '', '', '', '', '', '', '', '', later, wed],
+    [stamp(), 'Task E', '', 'Admin', 'Home', '', '', '', '', '', '', '', '', '', '', '', '', '', 'later', '']]);
+  d = sync(sb);
+  eq(inbox.getRange(1, 19, 1, 2).getValues()[0], ['Show from', 'Target week'], 'an older Inbox gains Show from and Target week');
+  const td = d.tasks.find(t => t.t === 'Task D'), te = d.tasks.find(t => t.t === 'Task E');
+  eq([td.from, td.week], [later, mondayOf(wed)], 'an Inbox row sets Show from and Target week');
+  ok(te.from === '' && d.warn.some(w => /Task E.*Show from/.test(w)), 'an Inbox Show from that is not a date is reported and left blank');
+
+  // Edits
+  tab(sb, 'Edits').append([['Tf2', 'Show from', later, '', ''], ['Tf2', 'Target week', addD(7), '', ''], ['Tf2', 'Show from', '1 Jan', '', ''], ['Tf2', 'Target week', 'next', '', ''], [td.id, 'Target week', '', '', '']]);
+  d = sync(sb);
+  eq(tab(sb, 'Edits').rowsOf().map(r => r[3]), ['Done', 'Done', 'Refused', 'Refused', 'Done'], 'Edits take a date for either field and refuse anything else');
+  eq([get('Tf2').from, get('Tf2').week, d.tasks.find(t => t.id === td.id).week], [later, mondayOf(addD(7)), ''], 'Edits set Show from, move a Target week to its Monday, and a blank clears');
+  ok(/Monday/.test(tab(sb, 'Edits').rowsOf()[3][4]), 'the refusal says a Target week is a Monday');
+
+  // Index and Browse carry both columns; an older Browse head is upgraded
+  const idx = tab(sb, 'Index'), br = tab(sb, 'Browse');
+  eq(idx.getRange(1, 17, 1, 2).getValues()[0], ['Show from', 'Target week'], 'Index ends with Show from and Target week');
+  eq(idx.rowsOf().find(r => r[0] === 'Tf2').slice(16, 18), [later, mondayOf(addD(7))], 'Index carries both values');
+  delete br.cells['1,22']; delete br.cells['1,23'];
+  d = sync(sb, { tasks: [task('Tf4', 'Task F', { week: wk })] });
+  eq(br.getRange(1, 22, 1, 2).getValues()[0], ['Show from', 'Target week'], 'an older Browse head gains the two columns');
+  eq(br.rowsOf().find(r => r[0] === 'Tf4').slice(21, 23), ['', wk], 'Browse carries both values');
+
+  // Changes: a task held back by Show from is Unblocked on the day it comes back, once, if it was ranked before that day
+  tab(sb, 'Order').append([['Tf4', '1'], ['Tf2', '2']]);
+  sync(sb);
+  const row = (id) => tasks.rowsOf().findIndex(r => r[0] === id) + 2;
+  tasks.getRange(row('Tf4'), 30).setValue(new Date(Date.now() - 2 * 86400000).toISOString());   // ranked two days ago
+  tasks.getRange(row('Tf4'), 23).setValue(new Date(Date.now() - 3 * 86400000).toISOString());   // edited before that
+  tasks.getRange(row('Tf4'), 32).setValue(today);
+  sync(sb);
+  const ch = () => tab(sb, 'Changes').rowsOf().filter(r => r[1] === 'Tf4' || r[1] === 'Tf2').map(r => [r[0], r[1], r[11]]);
+  eq(ch(), [['Unblocked', 'Tf4', today]], 'a task whose Show from is today and was ranked before is Unblocked; one still held back is not');
+  tasks.getRange(row('Tf4'), 30).setValue(new Date().toISOString());
+  sync(sb);
+  eq(ch(), [], 'once ranked again it leaves Changes');
+
+  // A Tasks tab from 1.15.0 gains the two columns with its data
+  const sb2 = load(), t2 = tab(sb2, 'Tasks');
+  delete t2.cells['1,32']; delete t2.cells['1,33'];
+  t2.append([['Tg1', 'Task G', 'Open', 'Active', 'Admin', 'Home', '', '', '', '', '', '', '', '', '', '', '', '', '', 'app', '', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z', '', '', '', '', '', '', '', today]]);
+  const g = sync(sb2).tasks.find(t => t.id === 'Tg1');
+  eq([g.t, g.pick, g.from, g.week], ['Task G', today, '', ''], 'an older Tasks tab keeps its data and the two fields start blank');
+  ok(t2.getRange(1, 33).getValue() === 'Target week' && t2.textCols.has(32) && t2.textCols.has(33), 'the two columns are added as plain text');
+}
+
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
 process.exit(fails ? 1 : 0);

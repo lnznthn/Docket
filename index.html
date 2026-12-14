@@ -351,7 +351,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = ''; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '1.16.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '1.17.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Health', 'Studies', 'Admin', 'Personal'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -361,6 +361,8 @@ const pad = (n) => String(n).padStart(2, '0');
 const iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const todayISO = () => iso(new Date());
 const addDays = (s, n) => { const p = s.split('-'); const d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() + n); return iso(d); };
+// The Monday of the week a date falls in: a Target week is named by its Monday.
+const mondayOf = (s) => { const p = s.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
 const fmtDay = (s) => { const p = String(s).split('-'); return (MONTHS[+p[1] - 1] || '') + ' ' + (+p[2]); };
 const fmtTime = (v) => { if (!v) return ''; const p = String(v).split(':'); let h = parseInt(p[0], 10); if (isNaN(h)) return String(v); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12; if (h === 0) h = 12; return h + ':' + (p[1] || '00') + ' ' + ap; };
 const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many);
@@ -413,7 +415,7 @@ function touch(t, patch) { Object.assign(t, patch, { updated: new Date().toISOSt
 function newTask(fields) {
   const now = new Date().toISOString();
   const t = Object.assign({ id: newId(), t: '', status: 'open', tier: 'Active', dom: 'Personal', wh: 'Phone', place: '', buy: false, wish: false, label: '', chain: '', after: '', date: '', time: '', cal: false, dur: 60,
-    eventId: '', remId: '', notes: '', guessed: false, src: 'app', routine: '', created: now, updated: now, doneAt: '' }, fields);
+    eventId: '', remId: '', notes: '', guessed: false, src: 'app', routine: '', created: now, updated: now, doneAt: '', from: '', week: '' }, fields);
   S.tasks.push(t); S.dirty[t.id] = true;
   return t;
 }
@@ -479,11 +481,18 @@ function derive() {
     stepPrio = stepPrio && !closed(t) && t.tier !== 'Prio' && !auto;
     X[t.id] = { due: due, dueFrom: from, auto: auto, stepPrio: stepPrio, etier: auto || stepPrio ? 'Prio' : t.tier };
   });
-  const heads = S.tasks.filter((t) => !t.buy && !closed(t) && !blocked(t));
-  const waiting = S.tasks.filter((t) => !t.buy && !closed(t) && blocked(t));
+  // Show from holds an open task back until that date, like Archived but out of the day's lists altogether: it shows only under Later in All.
+  // A task due by today, or picked for today, is never held back.
+  const held = (t) => !closed(t) && !!t.from && t.from > today && t.pick !== today && !(X[t.id].due && X[t.id].due <= today);
+  const heads = S.tasks.filter((t) => !t.buy && !closed(t) && !blocked(t) && !held(t));
+  const waiting = S.tasks.filter((t) => !t.buy && !closed(t) && blocked(t) && !held(t));
+  const later = S.tasks.filter((t) => !t.buy && held(t));
   const buys = S.tasks.filter((t) => t.buy), buysOpen = buys.filter((t) => !closed(t));
+  // A Target week is named by its Monday. Goals of this week have their own section on Home; a goal whose week has ended carries over into every day until done.
+  const thisWeek = mondayOf(today), nextWeek = addDays(thisWeek, 7);
   // Only the Buy list is planned: wish and archived Buy items stay on the Buy tab unless picked for today.
-  return { today, tomorrow, limit, byId, closed, parentOf, ancestors, blockerOf, blocked, allAfter, chainAfter, depth, rootOf, X, heads, waiting, buys, buysOpen, buysLive: buysOpen.filter((t) => buyList(t) === 'buy') };
+  return { today, tomorrow, limit, byId, closed, parentOf, ancestors, blockerOf, blocked, allAfter, chainAfter, depth, rootOf, X, heads, waiting, later, held, thisWeek, nextWeek, buys, buysOpen,
+    buysLive: buysOpen.filter((t) => buyList(t) === 'buy' && !held(t)) };
 }
 const placeStr = (t) => String(t.place || '').trim();
 const placeOf = (t) => (t.wh === 'Phone' ? 'Order online' : (placeStr(t) || 'Shop not set'));
@@ -513,11 +522,13 @@ function whenOf(D, t, own) {
   const x = D.X[t.id];
   if (isTimed(D, t)) return fmtTime(t.time);
   if (x.dueFrom && !own) return x.due < D.today ? 'Step overdue' : 'Step ' + dayWord(D, x.due);
-  if (!t.date) return '';
+  if (!t.date) return weekWord(D, t);
   if (t.date < D.today) return 'Overdue ' + fmtDay(t.date);
   if (t.date === D.today) return 'Today';
   return (t.date === D.tomorrow ? 'Tomorrow' : fmtDay(t.date)) + (t.time ? ' ' + fmtTime(t.time) : '');
 }
+// An undated task with a Target week reads its week; one whose week has ended reads Carried over until it is done.
+const weekWord = (D, t) => (!t.week ? '' : t.week < D.thisWeek ? 'Carried over' : t.week === D.thisWeek ? 'This week' : t.week === D.nextWeek ? 'Next week' : 'Week of ' + fmtDay(t.week));
 /** The traits shown at the right of a row: `first` is the fixed rightmost slot, `rest` sits to its left and gives way to a long title. */
 function traitsOf(D, t, hide) {
   const rest = [], et = D.X[t.id].etier, showTier = hide !== 'tier' && et !== 'Active' && !D.closed(t);
@@ -552,7 +563,7 @@ function taskRow(D, t, hide, o) {
   if (o.isNew && o.isNew(t)) tr.rest.unshift('New');
   const chain = off ? [] : D.chainAfter(t), waitingRows = o.chain ? chain.filter((k) => !(o.skip && o.skip[k.id])) : [];
   const open = !!S.ui.open[t.id];
-  const row = { kind: 'task', c: colorOf(t), id: t.id, title: t.t, when: when, hot: /overdue/i.test(when), m1: tr.first + (t.guessed && !off ? ' ?' : ''), m2: tr.rest.join(' · '), guessed: !!t.guessed && !off,
+  const row = { kind: 'task', c: colorOf(t), id: t.id, title: t.t, when: when, hot: /overdue|carried/i.test(when), m1: tr.first + (t.guessed && !off ? ' ?' : ''), m2: tr.rest.join(' · '), guessed: !!t.guessed && !off,
     done: t.status === 'done', dropped: t.status === 'dropped', ring: x.etier === 'Prio' ? 'prio' : x.etier === 'Archived' ? 'arch' : '', wrap: !!o.wrap, more: waitingRows.length, moreOpen: open,
     chainName: t.chain, confirm: !!o.confirm && !!t.guessed && !off, bag: !!t.buy && hide !== 'buy' };
   if (o.pin) row.pin = t.pick === D.today ? 'on' : 'off';
@@ -565,7 +576,7 @@ function waitRow(D, w, hide, named, confirm) {
   let tr = traitsOf(D, w, hide);
   if (named && bl) tr = { first: (w.wh === 'Out' ? placeStr(w) : '') || (hide === 'wh' ? w.dom : w.wh), rest: ['after: ' + short(bl.t, 20)] };
   const when = named === 'time' ? fmtTime(w.time) : whenOf(D, w, true);
-  return { kind: 'wait', c: colorOf(w), id: w.id, title: w.t, n: D.depth(w), when: when, hot: /overdue/i.test(when), m1: tr.first + (w.guessed && !(named && bl) ? ' ?' : ''), m2: tr.rest.join(' · '), guessed: !!w.guessed && !(named && bl), wrap: named === 'time', confirm: !!confirm && !!w.guessed };
+  return { kind: 'wait', c: colorOf(w), id: w.id, title: w.t, n: D.depth(w), when: when, hot: /overdue|carried/i.test(when), m1: tr.first + (w.guessed && !(named && bl) ? ' ?' : ''), m2: tr.rest.join(' · '), guessed: !!w.guessed && !(named && bl), wrap: named === 'time', confirm: !!confirm && !!w.guessed };
 }
 const rowsOf = (D, ts, hide, o) => ts.reduce((acc, t) => acc.concat(taskRow(D, t, hide, o)), []);
 const sec = (D, title, ts, hide, o) => ({ title: title, count: String(ts.length), rows: rowsOf(D, ts, hide, o) });
@@ -604,7 +615,8 @@ function rangeModel(D) {
   const r = RANGES[S.ui.range], ids = {}, sections = [], due = (t) => D.X[t.id].due;
   for (let i = 0; i < r[1]; i++) {
     const d = addDays(D.today, r[2] + i), isToday = d === D.today;
-    const tasks = D.heads.concat(D.buysLive.filter((t) => !!t.date)).filter((t) => (isToday ? !!due(t) && due(t) <= d : due(t) === d)).concat(D.waiting.filter((t) => t.date === d));
+    const tasks = D.heads.concat(D.buysLive.filter((t) => !!t.date)).filter((t) => (isToday ? !!due(t) && due(t) <= d : due(t) === d)).concat(D.waiting.filter((t) => t.date === d))
+      .concat(isToday ? [] : D.later.filter((t) => due(t) === d));   // a date is a date: a task held back by Show from still shows on the day it is due
     const items = S.events.filter((e) => e.date === d).map((e) => ({ k: e.time || '', rows: eventRows(D, e) })).concat(tasks.map((t) => {
       ids[t.id] = true;
       const timed = t.date === d && !!t.time, rows = D.blocked(t) ? [waitRow(D, t, 'tier', 'time')] : taskRow(D, t, 'tier', { wrap: true });
@@ -745,10 +757,15 @@ function todayModel(D) {
   const cmpU = (a, b) => { const ca = cls(a.best), cb = cls(b.best); return (ca - cb) || (ca === 1 && a.best.soft !== b.best.soft ? cmpStr(a.best.soft, b.best.soft) : 0) || (a.tier - b.tier) || base(a.best, b.best); };
   const cmp = (a, b) => cmpU(keyOf(a), keyOf(b));
   // A task put off today (a swipe to the left) waits under Everything else, marked, until tomorrow or until it is put back.
-  const buysToday = D.buysOpen.filter((t) => buyList(t) === 'buy' || t.pick === today);
-  const cand = D.heads.concat(buysToday).filter((t) => !here[t.id] && !isOff(t)), picked = cand.filter((t) => t.pick === today).sort(cmp);
-  const offs = D.heads.concat(buysToday).filter(isOff);
-  const rest = cand.filter((t) => t.pick !== today), fit = rest.filter(fits), notFit = rest.filter((t) => !fits(t)).concat(offs);
+  const buysToday = D.buysOpen.filter((t) => (buyList(t) === 'buy' && !D.held(t)) || t.pick === today);
+  // Weekly goals. One whose week has ended is carried over: it joins Next up every day, like a pick, until it is done.
+  // A goal of this week sits in This week, apart from the day's lists, unless it is due or timed today (then it is in those sections) or picked for today.
+  const carried = (t) => !!t.week && t.week < D.thisWeek, goal = (t) => t.week === D.thisWeek && t.pick !== today;
+  const cand = D.heads.concat(buysToday).filter((t) => !here[t.id] && !isOff(t)), picked = cand.filter((t) => t.pick === today || carried(t)).sort(cmp);
+  const offs = D.heads.concat(buysToday).filter((t) => isOff(t) && !goal(t));
+  const rest = cand.filter((t) => t.pick !== today && !carried(t) && !goal(t)), fit = rest.filter(fits), notFit = rest.filter((t) => !fits(t)).concat(offs);
+  const weekOpen = D.heads.concat(buysToday).filter((t) => goal(t) && !here[t.id]).concat(D.waiting.filter((t) => goal(t) && !skip[t.id]));
+  const weekDone = S.tasks.filter((t) => t.status === 'done' && t.week === D.thisWeek);
   // Groups are made before the top section is cut: a Label first, then Out tasks of one Place. New and picked tasks stay single.
   // A New task that is not shown as Prio never enters the top section and leads the pool; a Prio task is always eligible.
   const lead = (t) => isNew(t) && X[t.id].etier !== 'Prio', plain = fit.filter((t) => !lead(t)), used = {}, units = [];
@@ -768,7 +785,7 @@ function todayModel(D) {
   // Rows.
   const o = { chain: true, wrap: true, skip: skip, pin: true, isNew: isNew };
   const unitRows = (u) => {
-    if (u.task) return taskRow(D, u.task, '', o);
+    if (u.task) { const rs = taskRow(D, u.task, '', o); if (carried(u.task) && u.task.pick !== today) Object.assign(rs[0], { when: 'Carried over', hot: true }); return rs; }
     const open = !!S.ui.open['g:' + u.key];
     return [{ kind: 'group', id: 'g:' + u.key, title: u.title, m1: u.kind, open: open }].concat(open ? u.members.reduce((acc, t) => acc.concat(taskRow(D, t, '', Object.assign({ kid: true }, o))), []) : []);
   };
@@ -778,7 +795,7 @@ function todayModel(D) {
   const ids = {};
   timedTasks.concat(anyToday, picked, fit).forEach((t) => { ids[t.id] = true; });
   // Everything else: open tasks that do not fit, then the ones that wait for an earlier step.
-  const wait = D.waiting.filter((t) => !skip[t.id]), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
+  const wait = D.waiting.filter((t) => !skip[t.id] && !goal(t)), elseN = notFit.length + wait.length, elseOpen = !!S.ui.open.else;
   const elseRows = elseN ? [linkRow(pl(elseN, 'task does', 'tasks do') + ' not fit now or ' + (elseN === 1 ? 'waits' : 'wait'), elseOpen ? 'collapse' : 'show', () => { S.ui.open.else = !elseOpen; S.ui.autoElse = false; if (elseOpen && notFit.concat(wait).some((t) => t.id === S.ui.detail)) S.ui.detail = ''; render(); })]
     .concat(elseOpen ? rowsOf(D, notFit, '', { chain: false, wrap: true }).map((r) => (S.hidden[offKey(r.id)] ? Object.assign(r, { m2: 'Not today' + (r.m2 ? ' · ' + r.m2 : ''), off2: true }) : r)).concat(wait.map((w) => waitRow(D, w, '', 'group'))) : []) : [];
   const guessN = D.heads.concat(D.waiting, D.buysLive).filter((t) => t.guessed).length;
@@ -815,6 +832,11 @@ function todayModel(D) {
   const fixed = (u) => u.rows.map((r) => Object.assign({}, r, { rid: '', fix: true }));
   const home = { n: homeUs.length - 1, rows: planned.reduce((acc, u) => acc.concat(u.rows), []).concat(fitsPart.length ? [{ kind: 'label', title: 'Also fits', mark: 'fits' }] : [],
     fitsPart.reduce((acc, u) => acc.concat(u.rows), []), doneUs.reduce((acc, u) => acc.concat(fixed(u)), [])) };
+  // This week: dated goals first, by the day they are due or blocked on the calendar, then the rest in the day's order; what is done this week stays at the end.
+  const weekDay = (t) => (t.date < D.today ? '' : t.date === D.tomorrow ? 'Tomorrow' : DAYS[dayOf(t.date)]) + (t.time ? ' ' + fmtTime(t.time) : '');
+  const weekRows = weekOpen.sort((a, b) => cmpStr(a.date || '9999', b.date || '9999') || cmpStr(a.time || '99', b.time || '99') || cmp(a, b))
+    .reduce((acc, t) => acc.concat(D.blocked(t) ? [waitRow(D, t, '', 'group')] : taskRow(D, t, '', o).map((r, i) => (i ? r : Object.assign(r, { when: t.date ? weekDay(t) || r.when : '' })))), [])
+    .concat(rowsOf(D, weekDone, '', {}));
   // The plan proper: what is due, timed, picked or in Next up. A task outside it can be added to today with a swipe to the left.
   const plan = {};
   timedTasks.concat(anyToday, picked).concat(top.reduce((a, u) => a.concat(u.members), [])).forEach((t) => { plan[t.id] = true; });
@@ -823,6 +845,7 @@ function todayModel(D) {
     { title: 'Core', count: '', core: coreRows.length ? { open: !coreMin, n: doneN, m: liveTicks.length } : null, rows: coreMin ? [] : coreRows },
     { title: 'Timeline', count: String(evs.length + timedTasks.length), rows: timeline },
     { title: 'Next up', count: String(pickedUnits.length + top.length), rows: flat(applyOrder('next', pickedUnits.concat(top), uid), 'next') },
+    { title: 'This week', count: weekOpen.length + ' open' + (weekDone.length ? ' · ' + weekDone.length + ' done' : ''), rows: weekRows },
     { title: 'Also fits', count: String(poolUnits.length), rows: flat(applyOrder('fits', poolUnits, uid), 'fits') },
     { title: 'Everything else', count: String(elseN), rows: elseRows },
     { title: 'Also open', count: '', rows: also }]) };
@@ -868,6 +891,9 @@ function viewModel(D, q) {
   const gWait = listAll ? D.waiting.filter(pass) : [], gBuy = listAll ? D.buysOpen.filter(pass) : [];
   if (gWait.length) sections.push({ title: 'Waiting on an earlier step', count: String(gWait.length), rows: gWait.map((w) => (guessMode ? waitRow(D, w, '', false, true) : waitRow(D, w, '', 'group'))) });
   if (gBuy.length) sections.push(sec(D, 'Buy', gBuy, 'buysec', { confirm: guessMode }));
+  // Later: tasks held back by Show from, soonest first, under every grouping. Like Archived it starts folded.
+  const held = D.later.filter(pass).sort((a, b) => cmpStr(a.from, b.from));
+  if (held.length) sections.push({ title: 'Later', count: String(held.length), rows: held.reduce((acc, t) => acc.concat(taskRow(D, t, '', {}).map((r, i) => (i ? r : Object.assign(r, { when: 'From ' + fmtDay(t.from), hot: false })))), []) });
   const guessed = pool.filter((t) => t.guessed).concat(gWait, gBuy);
   if (guessMode && guessed.length > 1) sections.unshift({ title: 'To review', count: '', rows: [linkRow('All ' + guessed.length + ' look right', 'confirm', () => { guessed.forEach((t) => touch(t, { guessed: false })); S.ui.filter = {}; save(); render(); })] });
   // Done and dropped tasks are narrowed by the search and by domain, where and mode; tier and guesses are about open tasks.
@@ -1000,7 +1026,7 @@ const coreHtml = (s) => '<div class="sec core"><div class="card coreCard"><butto
   + '<div class="prog" role="progressbar" aria-label="Core progress" aria-valuemin="0" aria-valuemax="' + s.core.m + '" aria-valuenow="' + s.core.n + '"><i style="width:' + (s.core.m ? Math.round(100 * s.core.n / s.core.m) : 0) + '%"></i></div>' + s.rows.map(rowWithDetail).join('') + '</div></div>';
 // In All, each section's header folds it; the folded ones are kept per device. A search shows every section open, so nothing it finds is hidden.
 // Archived starts folded until it is opened; allMin keeps true for folded and false for opened.
-const FOLD_DEFAULT = { 'Archived · when convenient': true };
+const FOLD_DEFAULT = { 'Archived · when convenient': true, Later: true };
 const isShut = (k) => (k in S.ui.allMin ? !!S.ui.allMin[k] : !!FOLD_DEFAULT[k]);
 const FOLDSVG = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
 const secsHtml = (secs, fold) => secs.map((s) => {
@@ -1170,6 +1196,14 @@ function recHtml(t) {
   if (t.soft) { const n = parseInt(t.lead, 10); L.push('Soft date ' + fmtDay(t.soft) + (isNaN(n) ? '' : ', lead ' + pl(n, 'day', 'days'))); }
   return L.length ? '<div class="rec">' + L.map((x) => '<p>' + esc(x) + '</p>').join('') + '</div>' : '';
 }
+// One tap sets a Target week: this week or next week, named by its Monday. A week set elsewhere (the sheet, an assistant) shows as its own button.
+const weekOpts = (D, t) => [['This week', D.thisWeek], ['Next week', D.nextWeek]].concat(t.week && t.week !== D.thisWeek && t.week !== D.nextWeek ? [[(t.week < D.thisWeek ? 'Carried over, ' : 'Week of ') + fmtDay(t.week), t.week]] : [], [['No week', '']]);
+function weekHtml(D, t) {
+  const opts = weekOpts(D, t);
+  const b = (o) => '<button type="button" class="day' + (t.week === o[1] || (!t.week && !o[1]) ? ' on' : '') + '" data-a="week" data-v="' + o[1] + '" aria-pressed="' + (t.week === o[1] || (!t.week && !o[1])) + '">' + esc(o[0]) + '</button>';
+  return '<span class="cap">Target week</span><div class="drow" role="group" aria-label="Target week">' + opts.map(b).join('') + '</div>';
+}
+const laterInfo = (D, t) => (D.closed(t) ? [] : (D.held(t) ? ['held back until ' + fmtDay(t.from) + ', listed under Later in All'] : []).concat(t.week && t.week < D.thisWeek ? ['carried over from the week of ' + fmtDay(t.week)] : []));
 function detailHtml(D, t) {
   const x = D.X[t.id], pk = S.ui.picker, done = t.status === 'done', dropped = t.status === 'dropped';
   const info = [];
@@ -1185,6 +1219,7 @@ function detailHtml(D, t) {
   if (bl && isTimed(D, t)) info.push('it has a time today but still waits for an earlier step');
   if (done) info.push('done');
   if (dropped) info.push('dropped');
+  info.push.apply(info, laterInfo(D, t));
   const BUYWH = { Phone: 'Order online', Out: 'Shop' };
   const trait = (k, cap, val) => '<button type="button" class="trait' + (pk === k ? ' on' : '') + '" data-a="pick" data-v="' + k + '" aria-expanded="' + (pk === k) + '"><span class="cap">' + cap + '</span><b>' + esc(val) + '</b></button>';
   const lists = { tier: TIERS, dom: DOMAINS, wh: t.buy ? ['Phone', 'Out'] : WHERES, list: ['Prio', 'buy'].concat(wishOk() ? ['wish'] : [], ['arch']) };
@@ -1206,6 +1241,7 @@ function detailHtml(D, t) {
   h += '<div class="drow"><div class="lab"><label class="cap" for="dDate">Date</label><input id="dDate" class="fld" type="date" data-c="date" value="' + esc(t.date) + '"></div>'
     + '<div class="lab"><label class="cap" for="dTime">Time</label><input id="dTime" class="fld" type="time" data-c="time" value="' + esc(t.time) + '"></div></div>'
     + '<div class="drow">' + day('Today', t.date === D.today, D.today) + day('Tomorrow', t.date === D.tomorrow, D.tomorrow) + day('No date', !t.date, '') + '</div>'
+    + (D.closed(t) ? '' : weekHtml(D, t) + '<div class="drow"><div class="lab"><label class="cap" for="dFrom">Show from</label><input id="dFrom" class="fld" type="date" data-c="from" value="' + esc(t.from) + '"></div></div>')
     + '<button type="button" class="calb' + (calOn ? ' on' : canCal ? '' : ' no') + '" data-a="cal" aria-pressed="' + !!calOn + '">' + (calOn ? 'Blocked on your calendar. Tap to remove the block.' : canCal ? 'Block this time on your calendar' : 'Calendar block: set a date and a time first') + '</button>';
   if (calOn) h += '<div class="segs">' + [[30, '30 min'], [60, '1 hr'], [120, '2 hr']].map((d) => '<button type="button" class="' + ((t.dur || 60) === d[0] ? 'on' : '') + '" data-a="dur" data-v="' + d[0] + '">' + d[1] + '</button>').join('') + '</div>';
   if (!t.buy) {
@@ -1224,6 +1260,7 @@ function detailInlineHtml(D, t) {
   if (x.auto) info.push('shown as Prio because ' + (x.dueFrom ? 'a later step is due' : 'it is due') + ' ' + (x.due < D.today ? 'and overdue' : dayWord(D, x.due)));
   if (x.stepPrio) info.push('shown as Prio because a later step is Prio');
   if (t.status !== 'open') info.push(t.status);
+  info.push.apply(info, laterInfo(D, t));
   const opt = (v, cur, label) => '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label || v) + '</option>';
   const sel = (k, label, list, cur, names) => '<label>' + label + ' <select data-c="' + k + '">' + list.map((v) => opt(v, cur, names && names[v])).join('') + '</select></label>';
   const kinds = ['task', 'buy'].concat(wishOk() ? ['wish'] : []), kind = t.buy ? (t.wish ? 'wish' : 'buy') : 'task';
@@ -1244,6 +1281,10 @@ function detailInlineHtml(D, t) {
     const list = cands.filter((k) => D.rootOf(k).id === rootId).concat(cands.filter((k) => D.rootOf(k).id !== rootId));
     c = '<label class="grow">Waits for <select class="grow" data-c="after">' + opt('', cur, 'Nothing') + list.map((k) => opt(k.id, cur, short(k.t, 70))).join('') + '</select></label>';
   }
+  // The week buttons and Show from share the date line, so the open row stays a few compact lines.
+  // With a mouse the week is a menu like the traits beside it; the phone's drawer has one-tap buttons.
+  if (!closed) b += '<label>Week <select data-c="week">' + weekOpts(D, t).map((w) => opt(w[1], t.week || '', w[0])).join('') + '</select></label>'
+    + '<label>Show from <input id="dFrom" type="date" data-c="from" value="' + esc(t.from) + '"></label>';
   return '<div class="il">' + a + c + '</div><div class="il">' + b + '</div>' + recHtml(t)
     + '<textarea id="dNotes" rows="1" data-i="notes" aria-label="Notes" placeholder="Notes">' + esc(t.notes) + '</textarea>'
     + '<div class="il"><span class="info">' + esc(info.join(' · ') || 'Changes save as you make them.') + '</span>'
@@ -1585,6 +1626,7 @@ const ACT = {
     touch(t, patch); S.ui.picker = '';
   },
   day(el) { const t = taskById(S.ui.detail); if (t) touch(t, el.dataset.v ? { date: el.dataset.v } : { date: '', time: '', cal: false }); },
+  week(el) { const t = taskById(S.ui.detail); if (t) touch(t, { week: el.dataset.v || '' }); },
   cal() { const t = taskById(S.ui.detail); if (t && t.date && t.time) touch(t, { cal: !t.cal }); },
   dur(el) { const t = taskById(S.ui.detail); if (t) touch(t, { dur: +el.dataset.v }); },
   after(el) { const t = taskById(S.ui.detail); if (t) touch(t, { after: el.dataset.v }); S.ui.picker = ''; S.ui.afterQ = ''; },
@@ -1693,6 +1735,8 @@ document.addEventListener('change', (e) => {
   // The native date and time pickers stay open while their value changes, so the redraw waits until the field is left.
   if (k === 'date') touch(t, el.value ? { date: el.value } : { date: '', time: '', cal: false });
   if (k === 'time') touch(t, el.value ? { time: el.value, date: t.date || todayISO() } : { time: '', cal: false });
+  if (k === 'from') touch(t, { from: el.value || '' });
+  if (k === 'week') { touch(t, { week: el.value || '' }); render(); return; }
   wantRender = true;
 });
 // On a phone the filter panel folds away when the search field is entered, so the results have the room.
@@ -2027,6 +2071,8 @@ function applySync(d, stamp, rd, nr, evSent, dSent, oSent) {
     // A task changed on this device while the request was in flight stays as it is here and goes up at the next sync.
     // The assistant's order fields come from the sheet only; an older script sends none of them, and none of them keeps the pick made here.
     if (mine && srv.pick === undefined) srv.pick = mine.pick || '';
+    // A sheet script from before 1.16.0 keeps neither Show from nor Target week; this device keeps its own until the script is updated.
+    if (mine) ['from', 'week'].forEach((k) => { if (srv[k] === undefined) srv[k] = mine[k] || ''; });
     if (mine && S.dirty[srv.id] && mine.updated !== stamp[srv.id]) { if (srv.eventId && !mine.eventId) mine.eventId = srv.eventId; ORDER.forEach((k) => { if (srv[k] !== undefined) mine[k] = srv[k]; }); out.push(mine); return; }
     delete S.dirty[srv.id];
     out.push(srv);

@@ -288,7 +288,8 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
   ok(await w.locator('.row.cur + .inl').isVisible() && (await w.locator('.row.cur #dTitle').inputValue()) === 'Task H' && await w.locator('.cols > .col').count() === 2, 'on the desktop, details open under the clicked row and add no column');
   await shot(w, 'd_home_detail');
   ok(await w.locator('.inl [data-a="dflip"]').count() === 0 && await w.locator('.inl .xbtn').count() === 0 && await w.locator('.inl #dTitle').count() === 0, 'the expanded part repeats neither the ring nor the title, which is edited in the row');
-  ok((await w.locator('.inl').boundingBox()).height < 280 && (await w.locator('.inl select').first().boundingBox()).height >= 24, 'the expanded part is a few compact lines whose controls stay at least 24 px high');
+  // 320 px since 1.17.0, which adds one line for Week and Show from.
+  ok((await w.locator('.inl').boundingBox()).height < 320 && (await w.locator('.inl select').first().boundingBox()).height >= 24, 'the expanded part is a few compact lines whose controls stay at least 24 px high');
   await w.selectOption('.inl select[data-c="wh"]', 'Out');
   await w.fill('#dPlace', 'Place B');
   await w.selectOption('.inl select[data-c="tier"]', 'Archived');
@@ -1273,6 +1274,68 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await tab(g, 'buy');
     ok((await texts(g, '[data-a="bseg"]')).join('|').indexOf('Wish') < 0, 'with an older sheet script the wish list is not offered');
     await G.ctx.close();
+  }
+
+  // ---- Show from holds a task back until its date; Target week puts goals in This week, carries an unfinished one over, and is set with one tap (placeholder data)
+  {
+    const key7 = await req(API + '/_reset');
+    const st = new Date().toISOString(), mk = (id, t, extra) => Object.assign({ id: id, t: t, status: 'open', tier: 'Active', dom: 'Personal', wh: 'Phone', created: st, updated: st }, extra || {});
+    const plus = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+    const dow = (new Date().getDay() + 6) % 7, mon = plus(-dow), lastMon = plus(-dow - 7), nextMon = plus(7 - dow), laterDay = dow < 6 ? plus(1) : '';
+    await req(API, { key: key7, action: 'sync', tasks: [mk('Tl1', 'Task L1', { from: plus(20) }), mk('Tl2', 'Task L2', { from: today }), mk('Tl3', 'Task L3', { from: plus(20), date: today }),
+      mk('Tk1', 'Task K1', { week: mon }), mk('Tk3', 'Task K3', { week: lastMon }), mk('Tk4', 'Task K4')].concat(laterDay ? [mk('Tk2', 'Task K2', { week: mon, date: laterDay })] : []) });
+    const P = await device(390, 844), q = P.page;
+    await vis(q, '.stat').first().click(); await q.fill('#code', API + '#' + key7); await q.click('[data-a="connect"]'); await synced(q); await q.click('.sheet [data-a="setclose"]');
+    const ttls = () => q.locator('.main .row .ttl:visible').allTextContents();
+    const secOf = (title) => q.locator('.sec', { has: q.locator('.sh h2', { hasText: new RegExp('^' + title + '$') }) });
+    const settle = async () => { await q.waitForFunction(() => !S.busy && !Object.keys(S.dirty).length, null, { timeout: 15000 }); };
+    let seen = await ttls();
+    ok(!seen.includes('Task L1') && seen.includes('Task L2'), 'a task shown from a later date is not on Home; one shown from today is: ' + seen.join());
+    ok(seen.includes('Task L3'), 'a task due today shows even when its Show from is later');
+    const week = await secOf('This week').locator('.row .ttl').allTextContents();
+    ok(week.includes('Task K1') && !week.includes('Task K4') && !week.includes('Task K3'), 'This week holds the goals of this week: ' + week.join());
+    ok(!(await secOf('Next up').locator('.row .ttl').allTextContents()).includes('Task K1') && !(await secOf('Also fits').locator('.row .ttl').allTextContents()).includes('Task K1'), 'a weekly goal stays out of the day lists');
+    if (laterDay) ok(week[0] === 'Task K2' && /^(Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test(await secOf('This week').locator('.row').first().locator('.when').textContent()), 'a goal dated later this week leads This week with its day');
+    const k3 = secOf('Next up').locator('.row', { hasText: 'Task K3' });
+    ok(await k3.count() === 1 && (await k3.locator('.when').textContent()) === 'Carried over', 'a goal from last week is carried into Next up, marked Carried over');
+    await shot(q, 'x_this_week');
+    // All lists held tasks under Later, folded like Archived
+    await tab(q, 'all');
+    ok(!(await ttls()).includes('Task L1') && await q.locator('[data-a="secfold"][data-v="Later"]').count() === 1, 'All has a folded Later section');
+    await q.click('[data-a="secfold"][data-v="Later"]');
+    const l1 = q.locator('.row', { hasText: 'Task L1' });
+    ok(await l1.count() === 1 && (await l1.locator('.when').textContent()) === 'From ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+plus(20).slice(5, 7) - 1] + ' ' + (+plus(20).slice(8)), 'Later lists the task with the date it comes back');
+    await l1.locator('.body').click();
+    ok((await q.locator('#dFrom').inputValue()) === plus(20) && /held back until/.test(await q.locator('#detail .band p').textContent()), 'its details show Show from and say it is held back');
+    await q.fill('#dFrom', ''); await q.locator('#dFrom').blur();
+    await q.click('#detail .foot [data-a="close"]');
+    await settle();
+    ok((await dump()).Tasks.find((r) => r[0] === 'Tl1')[31] === '', 'clearing Show from reaches the sheet');
+    await tab(q, 'today');
+    ok((await ttls()).includes('Task L1'), 'and the task is back on Home');
+    // one tap sets a Target week
+    await row(q, 'Task K4').locator('.body').click();
+    ok((await texts(q, '#detail [data-a="week"]')).join('|') === 'This week|Next week|No week', 'the details offer This week, Next week and No week');
+    await q.click('#detail [data-a="week"][data-v="' + nextMon + '"]');
+    await settle();
+    ok((await dump()).Tasks.find((r) => r[0] === 'Tk4')[32] === nextMon, 'Next week writes next Monday to the sheet');
+    await q.click('#detail [data-a="week"][data-v="' + mon + '"]');
+    await q.click('#detail .foot [data-a="close"]');
+    await settle();
+    ok((await secOf('This week').locator('.row .ttl').allTextContents()).includes('Task K4') && (await dump()).Tasks.find((r) => r[0] === 'Tk4')[32] === mon, 'This week moves the task into This week and onto the sheet');
+    await shot(q, 'x_week_set');
+    await P.ctx.close();
+    // with a mouse the same buttons sit in the open row
+    const W = await device(1280, 800), w = W.page;
+    await vis(w, '.stat').first().click(); await w.fill('#code', API + '#' + key7); await w.click('[data-a="connect"]'); await synced(w); await w.click('.sheet [data-a="setclose"]');
+    await sleep(600);
+    await w.locator('.col:not(.homecol) .row', { hasText: 'Task K1' }).first().locator('.body').click();
+    ok((await w.locator('#detail select[data-c="week"]').inputValue()) === mon && await w.locator('#detail #dFrom').count() === 1, 'the open row shows the week as a menu, and Show from');
+    await w.selectOption('#detail select[data-c="week"]', nextMon);
+    await w.waitForFunction(() => !S.busy && !Object.keys(S.dirty).length, null, { timeout: 15000 });
+    ok((await dump()).Tasks.find((r) => r[0] === 'Tk1')[32] === nextMon && !(await w.locator('.sec', { has: w.locator('.sh h2', { hasText: /^This week$/ }) }).locator('.row .ttl').allTextContents()).includes('Task K1'), 'choosing Next week there saves it and takes the task out of This week');
+    await shot(w, 'x_week_inline');
+    await W.ctx.close();
   }
 
   // ---- dragging down from the top of the list syncs, as on a phone with no pull to refresh of its own; a short or sideways drag does not
