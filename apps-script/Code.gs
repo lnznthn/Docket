@@ -423,7 +423,7 @@ function coreEdit_(field, value) {
 /**
  * The assistant's ranked order, one row per task in the Order tab. Only these rows write Position, Reason, Pairs with, Soft date, Lead days and Assessed at.
  * A blank cell keeps the stored value and a single hyphen clears it. A bad value refuses the whole row and changes nothing.
- * The row "Outline" names the day's tasks in its Reason cell. Applying a row never changes Updated, so it is not an edit by the owner.
+ * The row "Outline" names the day's sequence in its Reason cell: task IDs and core codes in the order to do them, after an optional date. Applying a row never changes Updated, so it is not an edit by the owner.
  */
 function applyOrder_(state, touched, warn) {
   var sh = tab_('Order', ORDER_HEAD_), last = sh.getLastRow();
@@ -434,9 +434,15 @@ function applyOrder_(state, touched, warn) {
     var finish = function (status, note) { sh.getRange(i + 2, 7, 1, 2).setValues([[status, note]]); };
     var refuse = function (why) { finish('Refused', why); };
     if (id.toLowerCase() === 'outline') {
-      var keep = [], seen = {};
-      String(v[2] == null ? '' : v[2]).split(/[\s,]+/).forEach(function (x) { if (x && state.byId[x] && !seen[x]) { seen[x] = true; keep.push(x); } });
-      var day = dayRow_(ymd_(new Date()));
+      // The Reason may open with the date it is for; a code of the core or of Any time today (c0, a1) keeps its place among the task IDs, so the day reads as one sequence.
+      var keep = [], seen = {}, words = String(v[2] == null ? '' : v[2]).split(/[\s,]+/).filter(Boolean), date = ymd_(new Date()), set = null;
+      if (words.length && dateOk_(words[0])) date = words.shift();
+      words.forEach(function (x) {
+        var m = /^([ca])([0-9]{1,2})$/i.exec(x), ok = !!state.byId[x];
+        if (!ok && m) { set = set || readSettings_(); x = x.toLowerCase(); ok = +m[2] < (m[1].toLowerCase() === 'c' ? set.core.length : set.anytime.length); }
+        if (ok && !seen[x]) { seen[x] = true; keep.push(x); }
+      });
+      var day = dayRow_(date);
       day.v[4] = keep.join(',');
       saveDay_(day);
       return finish('Done', '');
@@ -859,7 +865,7 @@ function dayStep_(incoming, state) {
     if (t.status === 'done' && t.doneAt && ymd_(new Date(t.doneAt)) === today) finished.push(t.id);
   });
   if (day.v[2] !== picked.join(',') || day.v[3] !== finished.join(',')) { day.v[2] = picked.join(','); day.v[3] = finished.join(','); saveDay_(day); }
-  return { date: today, ticks: day.v[1] ? day.v[1].split(',') : [], stamp: day.v[5] };
+  return { date: today, ticks: day.v[1] ? day.v[1].split(',') : [], stamp: day.v[5], named: day.v[4] ? day.v[4].split(',') : [] };
 }
 
 /**

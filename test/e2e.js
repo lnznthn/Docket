@@ -1335,6 +1335,11 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     await w.waitForFunction(() => !S.busy && !Object.keys(S.dirty).length, null, { timeout: 15000 });
     ok((await dump()).Tasks.find((r) => r[0] === 'Tk1')[32] === nextMon && !(await w.locator('.sec', { has: w.locator('.sh h2', { hasText: /^This week$/ }) }).locator('.row .ttl').allTextContents()).includes('Task K1'), 'choosing Next week there saves it and takes the task out of This week');
     await shot(w, 'x_week_inline');
+    // a goal named in the day's sequence leads under Do next and leaves This week while it is there
+    await req(API + '/_rows', { tab: 'Order', rows: [['Outline', '', 'Tk4']] });
+    await w.click('[data-a="refresh"]'); await synced(w); await sleep(300);
+    const wsec = (title) => w.locator('.col:not(.homecol) .sec', { has: w.locator('.sh h2', { hasText: new RegExp('^' + title + '$') }) }).locator('.row .ttl').allTextContents();
+    ok((await wsec('Do next')).includes('Task K4') && !(await wsec('This week')).includes('Task K4'), 'a weekly goal in the day\'s sequence is under Do next and out of This week');
     await W.ctx.close();
   }
 
