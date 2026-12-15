@@ -759,5 +759,21 @@ const today = localDay(new Date());
   ok(t2.getRange(1, 33).getValue() === 'Target week' && t2.textCols.has(32) && t2.textCols.has(33), 'the two columns are added as plain text');
 }
 
+// 26 one sync carries the day's sequence together with Show from and Target week
+{
+  const sb = load();
+  const addD = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
+  const mondayOf = (ymd) => { const p = ymd.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return localDay(d); };
+  eq(sb.VERSION_, '1.16.1', 'the script is version 1.16.1');
+  sync(sb, { tasks: [task('Ts1', 'Task A', { from: addD(10) }), task('Ts2', 'Task B', { week: today })] });
+  tab(sb, 'Settings').append([['Core', 'Item A, Item B']]);
+  tab(sb, 'Order').append([['Outline', '', today + ' Ts2 c1 Ts1 c0']]);
+  const d = sync(sb);
+  eq(d.day.named, ['Ts2', 'c1', 'Ts1', 'c0'], 'the reply carries the day\'s sequence from the Outline row');
+  const a = d.tasks.find(t => t.id === 'Ts1'), b = d.tasks.find(t => t.id === 'Ts2');
+  eq([a.from, a.week, b.from, b.week], [addD(10), '', '', mondayOf(today)], 'and the same reply carries Show from and Target week');
+  eq(tab(sb, 'Index').getRange(1, 17, 1, 2).getValues()[0], ['Show from', 'Target week'], 'Index keeps both columns after the Outline row is applied');
+}
+
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
 process.exit(fails ? 1 : 0);

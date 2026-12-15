@@ -9,7 +9,7 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.16.0';
+var VERSION_ = '1.16.1';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
@@ -240,7 +240,7 @@ function readTasks_() {
     sh.getRange(1, 25, 1, TASK_HEAD_.length - 24).setValues([TASK_HEAD_.slice(24)]).setFontWeight('bold');
     sh.getRange(1, 25, sh.getMaxRows(), TASK_HEAD_.length - 24).setNumberFormat('@');
   }
-  // A tab made before 1.16.0 has 31 columns; Show from and Target week are added here the same way.
+  // A tab made before 1.16.1 has 31 columns; Show from and Target week are added here the same way.
   if (s_(sh.getRange(1, 32).getValue()) !== TASK_HEAD_[31]) {
     if (sh.getMaxColumns() < TASK_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), TASK_HEAD_.length - sh.getMaxColumns());
     sh.getRange(1, 32, 1, TASK_HEAD_.length - 31).setValues([TASK_HEAD_.slice(31)]).setFontWeight('bold');
@@ -322,7 +322,7 @@ function applyInbox_(state, touched, warn) {
   if (last < 2) return;
   // A sheet set up before 1.3.0 gets the Task ID, Calendar block and Block length columns here, so pasting a newer Code.gs is enough.
   if (sh.getMaxColumns() < INBOX_HEAD_.length) sh.insertColumnsAfter(sh.getMaxColumns(), INBOX_HEAD_.length - sh.getMaxColumns());
-  // A sheet set up before 1.16.0 gets Show from and Target week the same way.
+  // A sheet set up before 1.16.1 gets Show from and Target week the same way.
   if (s_(sh.getRange(1, 16).getValue()) !== 'Task ID' || s_(sh.getRange(1, 19).getValue()) !== 'Show from') {
     sh.getRange(1, 1, 1, INBOX_HEAD_.length).setValues([INBOX_HEAD_]).setFontWeight('bold');
     sh.getRange(1, 16, sh.getMaxRows(), INBOX_HEAD_.length - 15).setNumberFormat('@');
