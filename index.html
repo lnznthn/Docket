@@ -478,7 +478,10 @@ textarea.fld{padding:10px 12px;line-height:1.4;resize:none}
 .dsh.writing .ddone{display:flex}
 /* In the writing state the title row with Done stays pinned at the top while the note scrolls under it. */
 .dsh.writing{padding-top:0}
-.dsh.writing .dtop{position:sticky;top:0;z-index:2;margin:0 -16px;padding:16px 8px 0 4px;background:var(--surface)}
+.dsh.writing .dtop{flex:none;position:sticky;top:0;z-index:2;margin:0 -16px;padding:16px 8px 8px 4px;background:var(--surface)}
+/* Under the pinned title row a soft fade of the surface colour shows only while the note is scrolled; note text never reaches the title, the ring or Done. */
+.dsh.writing .dtop::after{content:"";position:absolute;left:0;right:0;top:100%;height:12px;background:linear-gradient(var(--surface),transparent);opacity:0;pointer-events:none;transition:opacity var(--d1) var(--ease)}
+.dsh.writing.sc .dtop::after{opacity:1}
 @media (max-width:899.98px),(hover:none){
 .dsh.writing{position:fixed;top:calc(var(--vvt,0px) + var(--sat) + 8px);bottom:auto;height:calc(var(--vvh,100dvh) - var(--sat) - 8px);max-height:none;padding-bottom:12px}
 .dsh.writing .dnote{flex:1 0 auto;margin-top:4px;padding-bottom:24px}
@@ -2017,6 +2020,7 @@ document.addEventListener('focusin', (e) => {
 if (window.visualViewport) ['resize', 'scroll'].forEach((n) => window.visualViewport.addEventListener(n, () => { if (S.ui.dwrite) { dcVV(); const a = document.activeElement; if (a && a.id === 'dNotes') a.scrollIntoView({ block: 'nearest' }); } }));
 // A tap on a button in the add sheet keeps the cursor in the title field (the system moves the focus on a press, which would drop the keyboard and bring it back).
 document.addEventListener('mousedown', (e) => { if (e.target.closest && e.target.closest('.sheet.add button')) e.preventDefault(); });
+document.addEventListener('scroll', (e) => { const el = e.target; if (el && el.classList && el.classList.contains('dsh')) el.classList.toggle('sc', el.scrollTop > 1); }, { capture: true, passive: true });
 // Text areas that grow with what is typed, and again when the width or the font changes (a turn of the phone, Inter arriving after first paint).
 const dcAll = () => [].forEach.call(document.querySelectorAll('#detail .dtitle:not(.ro),#detail .dnote'), dcFit);
 window.addEventListener('resize', dcAll);

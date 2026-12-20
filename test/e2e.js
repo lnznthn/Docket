@@ -1753,7 +1753,18 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     ok(w1.height >= 844 - 20 && await c.locator('#detail .dtb').isHidden() && await c.locator('#detail .dsum').isHidden() && await c.locator('#detail .ddone').isVisible(), 'writing: the sheet is full height, the summary and buttons are hidden and Done shows: ' + Math.round(w1.height));
     const nh = await c.locator('#dNotes').evaluate((e) => [e.clientHeight, e.scrollHeight, getComputedStyle(e).fontSize, e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible' && getComputedStyle(e).overflowY !== 'hidden']);
     ok(nh[0] >= nh[1] - 1 && nh[2] === '16px', 'the note grows with its text at 16px and has no scroll box of its own: ' + nh.join(','));
+    await c.evaluate(() => { document.getElementById('detail').scrollTop = 240; }); await sleep(300);
+    const gap = () => c.evaluate(() => { const d = document.getElementById('detail'), top = d.querySelector('.dtop').getBoundingClientRect(), t = document.getElementById('dTitle'), tr = t.getBoundingClientRect(), pb = parseFloat(getComputedStyle(t).paddingBottom), n = document.getElementById('dNotes').getBoundingClientRect();
+      const xs = [20, 120, 220, 330].map((x) => { const e = document.elementFromPoint(x, top.bottom - 1), f = document.elementFromPoint(x, top.bottom + 3); return { band: !!e && e.closest('.dtop') !== null, note: !!f && f.id === 'dNotes' }; });
+      const low = Math.max(...['.dlead', '#dTitle', '.ddone'].map((q) => d.querySelector(q).getBoundingClientRect().bottom)), inside = ['.dlead', '#dTitle', '.ddone'].every((q) => { const r = d.querySelector(q).getBoundingClientRect(); return r.top >= top.top - 0.5 && r.bottom <= top.bottom + 0.5; });
+      return { inside: inside, below: top.bottom - low, clear: top.bottom - (tr.bottom - pb), bandOk: xs.every((x) => x.band), noteBelow: xs.some((x) => x.note), fade: getComputedStyle(d.querySelector('.dtop'), '::after').opacity, scrolled: d.scrollTop, noteTop: n.top < top.bottom }; });
+    const g1 = await gap(); 
+    ok(g1.scrolled > 100 && g1.noteTop && g1.bandOk && g1.inside && g1.below >= 8 && g1.clear >= 8 && g1.fade === '1', 'writing, note scrolled: the title row is an opaque band with 8 px or more under the title text, with a fade under it (' + JSON.stringify(g1) + ')');
     await shot(c, 'details_writing_light'); await c.emulateMedia({ colorScheme: 'dark' }); await sleep(200); await shot(c, 'details_writing_dark'); await c.emulateMedia({ colorScheme: 'light' });
+    await c.evaluate(() => { const d = document.getElementById('detail'); d.scrollTop = d.scrollHeight; }); await sleep(300);
+    const g2 = await gap();
+    ok(g2.bandOk && g2.inside && g2.below >= 8 && g2.noteBelow && g2.clear >= 8, 'writing, note scrolled to the end: no note text shows in the title row and the first visible note line starts below it (' + JSON.stringify(g2) + ')');
+    await c.evaluate(() => { document.getElementById('detail').scrollTop = 0; }); await sleep(200);
     await c.click('#detail .ddone'); await sleep(300);
     const dn = [await c.locator('#detail .dtb').isVisible(), await c.evaluate(() => document.getElementById('detail').classList.contains('writing')), (await T('Task Q1')).notes === long];
     ok(dn[0] && !dn[1] && dn[2], 'Done restores the card and keeps the note: ' + dn.join(','));
