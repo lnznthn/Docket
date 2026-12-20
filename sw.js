@@ -1,7 +1,10 @@
 // Service worker: keeps the app's own files on the device so it opens offline.
-// The page is network-first (3-second budget, then the cached copy), so any launch with signal runs the newest version.
+// The page is cached-first with a background refresh (stale-while-revalidate): it opens from the device at once and a
+// fresh copy is fetched behind it, so the next launch runs the newest version. First paint never waits on the network.
+// When that refresh brings a page that differs from the one stored, every open copy of the app is told ("page-ready") and shows a quiet "Update ready" message
+// with a Reload button; an app that was only resumed (not launched again) asks the same question with a "check" message. Nothing reloads by itself.
 // Fonts, icons and the manifest are cache-first. Requests to the sheet are never cached here.
-const CACHE = 'docket-v1.17.0';
+const CACHE = 'docket-v2.0.0';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/mark-180.png', './icons/mark-192.png', './icons/mark-512.png',
   './fonts/inter-latin-400-normal.woff2', './fonts/inter-latin-500-normal.woff2', './fonts/inter-latin-600-normal.woff2', './fonts/inter-latin-700-normal.woff2', './fonts/space-grotesk-latin-700-normal.woff2'];
 
@@ -16,23 +19,38 @@ self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('docket-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
+// Fetches the page, stores it, and tells the open copies when it differs from what was stored. Resolves to the response (or null when the network failed).
+async function freshPage(cache, from) {
+  const was = await cache.match('./index.html');
+  const res = await fetch(from, { cache: 'no-store' }).catch(() => null);
+  if (!res || !res.ok) return null;
+  const same = was ? (await was.clone().text()) === (await res.clone().text()) : true;
+  await cache.put('./index.html', res.clone());
+  if (!same) (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).forEach(c => c.postMessage({ type: 'page-ready' }));
+  return res;
+}
+
+self.addEventListener('message', e => {
+  if (e.data && e.data.type === 'check') e.waitUntil(caches.open(CACHE).then(cache => freshPage(cache, new URL('./index.html', location.href).href)));
+});
+
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (e.request.mode === 'navigate') {
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      try {
-        const net = await Promise.race([fetch(url.pathname, { cache: 'no-store' }), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 3000))]);
-        if (net.ok) { cache.put('./index.html', net.clone()); return net; }
-      } catch (err) {}
-      return (await cache.match('./index.html')) || new Response('Offline', { status: 503 });
+      const hit = await cache.match('./index.html');
+      const refresh = freshPage(cache, url.pathname);
+      if (hit) { e.waitUntil(refresh); return hit; }
+      return (await refresh) || new Response('Offline', { status: 503 });
     })());
     return;
   }
   e.respondWith(caches.open(CACHE).then(async cache => {
     const hit = await cache.match(e.request);
     const net = fetch(e.request, { cache: 'no-store' }).then(res => { if (res.ok) cache.put(e.request, res.clone()); return res; }).catch(() => null);
-    return hit || (await net) || new Response('Offline', { status: 503 });
+    if (hit) { e.waitUntil(net); return hit; }
+    return (await net) || new Response('Offline', { status: 503 });
   }));
 });
