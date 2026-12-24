@@ -9,7 +9,7 @@
  * ARCHITECTURE.md in the repository describes the tabs, the requests and the rules this file enforces.
  */
 
-var VERSION_ = '1.16.1';
+var VERSION_ = '1.16.2';
 
 var TASK_HEAD_ = ['ID', 'Title', 'Status', 'Tier', 'Domain', 'Where', 'Place', 'Buy', 'Label', 'Chain', 'Waits for', 'Due date', 'Due time',
   'Calendar block', 'Block length', 'Event ID', 'Reminder ID', 'Notes', 'Unconfirmed traits', 'Source', 'Routine', 'Created', 'Updated', 'Done at',
@@ -409,7 +409,7 @@ function coreEdit_(field, value) {
   var on = /^tick$/i.test(field), off = /^untick$/i.test(field);
   if (!on && !off) return 'For Core, Field must be Tick or Untick.';
   var set = readSettings_(), x = value.toLowerCase(), code = '', m = /^([ca])([0-9]{1,2})$/.exec(x);
-  if (m && +m[2] < (m[1] === 'c' ? set.core.length : set.anytime.length)) code = x;
+  if (m && +m[2] < (m[1] === 'c' ? set.core.length : set.anytime.length)) code = m[1] + Number(m[2]);
   set.core.forEach(function (c, i) { if (!code && (c.t.toLowerCase() === x || (c.place && (c.t + ' @ ' + c.place).toLowerCase() === x))) code = 'c' + i; });
   set.anytime.forEach(function (a, i) { if (!code && a.toLowerCase() === x) code = 'a' + i; });
   if (!code) return 'No item of the core or of Any time today is called "' + value + '".';
@@ -439,7 +439,7 @@ function applyOrder_(state, touched, warn) {
       if (words.length && dateOk_(words[0])) date = words.shift();
       words.forEach(function (x) {
         var m = /^([ca])([0-9]{1,2})$/i.exec(x), ok = !!state.byId[x];
-        if (!ok && m) { set = set || readSettings_(); x = x.toLowerCase(); ok = +m[2] < (m[1].toLowerCase() === 'c' ? set.core.length : set.anytime.length); }
+        if (!ok && m) { set = set || readSettings_(); x = m[1].toLowerCase() + Number(m[2]); ok = +m[2] < (m[1].toLowerCase() === 'c' ? set.core.length : set.anytime.length); }
         if (ok && !seen[x]) { seen[x] = true; keep.push(x); }
       });
       var day = dayRow_(date);
@@ -775,7 +775,8 @@ function writeIndex_(list) {
 
 /**
  * Keeps the Events tab as a snapshot of the next seven days and marks what changed since the last run: Added, Moved (with Was) or Cancelled.
- * The first fill marks nothing. Rows dated before today are dropped. A run where a calendar could not be read cancels nothing.
+ * An event is Cancelled only when it is gone: one moved past the seven days keeps its row under its new day, and one day of a repeating event
+ * moved to another day shown is Moved there. The first fill marks nothing. Rows dated before today are dropped. A run where a calendar could not be read cancels nothing.
  */
 function trackEvents_(events) {
   var sh = tab_('Events', EVENT_HEAD_), last = sh.getLastRow(), today = ymd_(new Date()), stamp = now_(), byKey = {}, old = [];
@@ -786,7 +787,7 @@ function trackEvents_(events) {
   });
   // An event that only rolled into the window is not a change: it is Added only when it was made after the previous run.
   var props = PropertiesService.getScriptProperties(), prev = props.getProperty('EVENTS_SEEN') || '';
-  var first = !old.length || !prev, rows = [], seen = {};
+  var first = !old.length || !prev, rows = [], seen = {}, covered = prev ? ymd_(new Date(new Date(prev).getTime() + 6 * 86400000)) : '';
   events.forEach(function (ev) {
     var key = ev.rec ? ev.id + '|' + ev.date : ev.id;
     if (seen[key]) return;
@@ -802,12 +803,39 @@ function trackEvents_(events) {
   });
   old.forEach(function (had) {
     if (seen[had.key] || had.date < today) return;
-    if (!events.failed && had.change !== 'Cancelled') { had.change = 'Cancelled'; had.at = stamp; }
+    if (!events.failed && had.change !== 'Cancelled') {
+      var bar = had.key.indexOf('|'), was = had.date + ' ' + had.time + '-' + had.end + ' ' + had.t;
+      if (bar > 0) {
+        // The day it went to: one of the same event that was not listed before, among the days the previous run already covered.
+        var to = rows.filter(function (r) { return r.key.indexOf(had.key.slice(0, bar + 1)) === 0 && !byKey[r.key] && !r.was && r.date <= covered; })[0];
+        if (to) { to.change = 'Moved'; to.at = stamp; to.was = was; return; }
+      } else {
+        var now = later_(had.key);
+        if (now) {
+          if (now.date !== had.date || now.time !== had.time || now.end !== had.end || now.t !== had.t) { ['t', 'date', 'time', 'end'].forEach(function (k) { had[k] = now[k]; }); had.change = 'Moved'; had.at = stamp; had.was = was; }
+          rows.push(had);
+          return;
+        }
+      }
+      had.change = 'Cancelled'; had.at = stamp;
+    }
     rows.push(had);
   });
   rows.sort(function (a, b) { var x = a.date + ' ' + (a.time || '00:00') + ' ' + a.key, y = b.date + ' ' + (b.time || '00:00') + ' ' + b.key; return x < y ? -1 : x > y ? 1 : 0; });
   fill_(sh, EVENT_HEAD_.length, rows.map(function (r) { return [r.key, r.t, r.date, r.time, r.end, r.cal, r.loc, r.change, r.at, r.was]; }));
   if (!events.failed) props.setProperty('EVENTS_SEEN', stamp);
+}
+/** An event that is not among the next seven days but still ahead, read from the calendars in Settings by its ID; null when it is gone or past. */
+function later_(id) {
+  var set = readSettings_(), ids = set.calShow ? set.calShow.split(',').map(s_).filter(function (x) { return x; }) : [''], out = null;
+  ids.forEach(function (c) {
+    if (out) return;
+    try {
+      var ev = calById_(c).getEventById(id), all = ev && ev.isAllDayEvent(), date = ev ? ymd_(all ? ev.getAllDayStartDate() : ev.getStartTime()) : '';
+      if (date > ymd_(new Date(new Date().getTime() + 6 * 86400000))) out = { t: ev.getTitle(), date: date, time: all ? '' : hm_(ev.getStartTime()), end: all ? '' : hm_(ev.getEndTime()) };
+    } catch (err) { /* a calendar without this event */ }
+  });
+  return out;
 }
 /** What happened since the assistant last saved an order (script property ORDER_MARK), for it to read. Rewritten on every sync and tick. */
 function writeChanges_(list) {

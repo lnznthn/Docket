@@ -764,7 +764,7 @@ const today = localDay(new Date());
   const sb = load();
   const addD = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localDay(d); };
   const mondayOf = (ymd) => { const p = ymd.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return localDay(d); };
-  eq(sb.VERSION_, '1.16.1', 'the script is version 1.16.1');
+  eq(sb.VERSION_, '1.16.2', 'the script is version 1.16.2');
   sync(sb, { tasks: [task('Ts1', 'Task A', { from: addD(10) }), task('Ts2', 'Task B', { week: today })] });
   tab(sb, 'Settings').append([['Core', 'Item A, Item B']]);
   tab(sb, 'Order').append([['Outline', '', today + ' Ts2 c1 Ts1 c0']]);
@@ -1102,6 +1102,39 @@ const today = localDay(new Date());
   t2.maxCols = 24;
   const r = post(sb2, { key: sb2.props.KEY, action: 'sync', tasks: [task('Ta1', 'Task A')] });
   ok(r.ok && t2.getMaxColumns() === 33 && t2.getRange(1, 33).getValue() === 'Target week', 'a Tasks tab of 24 columns is widened without running setup');
+}
+
+// Events that moved: an event is Cancelled only when it is gone
+{
+  const at = (h, m, plus) => { const x = new Date(); x.setDate(x.getDate() + (plus || 0)); x.setHours(h, m, 0, 0); return x; }, dayOf = (plus) => localDay(at(12, 0, plus));
+  const setup2 = () => { const sb = load(), cal = sb.cals['']; return { sb, cal, rows: () => tab(sb, 'Events').rowsOf().map(r => [r[1], r[2], r[3], r[7], r[9]]), kinds: () => tab(sb, 'Changes').rowsOf().map(r => r[0]) }; };
+  const old = (e) => { e.created = new Date(2020, 0, 1); return e; };
+  let x = setup2(), e = old(x.cal.createEvent('Event A', at(9, 0, 1), at(10, 0, 1))); sync(x.sb);
+  e.setTime(at(11, 0, 12), at(12, 0, 12)); sync(x.sb);
+  const far = [['Event A', dayOf(12), '11:00', 'Moved', dayOf(1) + ' 09:00-10:00 Event A']];
+  eq(x.rows(), far, 'an event moved past the seven days shown is Moved to its new day, with the old one in Was');
+  eq(x.kinds(), ['Event moved'], 'and Changes lists it as moved');
+  const stampAt = tab(x.sb, 'Events').rowsOf()[0][8]; sync(x.sb); eq([x.rows(), tab(x.sb, 'Events').rowsOf()[0][8]], [far, stampAt], 'the next run leaves it alone');
+  e.deleteEvent(); sync(x.sb); eq(x.rows().map(r => r[3]), ['Cancelled'], 'and once it is deleted it is Cancelled');
+
+  x = setup2(); e = old(x.cal.createEvent('Event A', at(9, 0, 1), at(10, 0, 1))); sync(x.sb); e.setTime(at(9, 0, -3), at(10, 0, -3)); sync(x.sb);
+  eq(x.rows().map(r => r[3]), ['Cancelled'], 'an event moved to a past day is no longer ahead, so it is Cancelled');
+
+  const series = (n) => { const y = setup2(), list = []; for (let i = 0; i < n; i++) { const o = old(y.cal.createEvent('Event B', at(9, 0, 1 + i * 3), at(10, 0, 1 + i * 3))); o.id = 'series2@mock'; o.rec = true; list.push(o); } sync(y.sb); return Object.assign(y, { list }); };
+  x = series(2); x.list[0].setTime(at(15, 0, 2), at(16, 0, 2)); sync(x.sb);
+  eq(x.rows(), [['Event B', dayOf(2), '15:00', 'Moved', dayOf(1) + ' 09:00-10:00 Event B'], ['Event B', dayOf(4), '09:00', '', '']], 'one day of a repeating event moved to another day is Moved, once, and the other days are untouched');
+  eq(x.kinds(), ['Event moved'], 'and Changes lists only the move');
+  x = series(2); x.list[0].deleteEvent(); sync(x.sb);
+  eq(x.rows().map(r => [r[1], r[3]]), [[dayOf(1), 'Cancelled'], [dayOf(4), '']], 'one day of a repeating event taken out is Cancelled');
+  // A day that only came into view as the week rolled on is not where the missing one went.
+  x = series(1); x.sb.props.EVENTS_SEEN = new Date(at(12, 0, -1)).toISOString(); x.list[0].deleteEvent(); const later = old(x.cal.createEvent('Event B', at(9, 0, 6), at(10, 0, 6))); later.id = 'series2@mock'; later.rec = true; sync(x.sb);
+  eq(x.rows().map(r => [r[1], r[3]]), [[dayOf(1), 'Cancelled'], [dayOf(6), '']], 'a later day that has just come into view is not mistaken for the move');
+}
+
+// A core code with leading zeros is the same item
+{
+  const sb = load(), st = tab(sb, 'Settings'); st.getRange(st.rowsOf().findIndex(r => r[0] === 'Core') + 2, 2).setValue('Item A');
+  tab(sb, 'Edits').append([['Core', 'Tick', 'c00']]); eq(sync(sb).day.ticks, ['c0'], 'Tick c00 ticks c0, under the code the app knows');
 }
 
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
