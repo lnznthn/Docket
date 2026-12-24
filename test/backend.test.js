@@ -775,5 +775,334 @@ const today = localDay(new Date());
   eq(tab(sb, 'Index').getRange(1, 17, 1, 2).getValues()[0], ['Show from', 'Target week'], 'Index keeps both columns after the Outline row is applied');
 }
 
+// 27 the key is asked of every request, and the script's address alone gives nothing away
+{
+  const sb = load();
+  const key = sb.props.KEY;
+  const refused = (body) => { const r = post(sb, body); return !r.ok && r.auth === true && r.data === undefined; };
+  ok(refused({ action: 'sync', tasks: [task('Ta1', 'Task A')] }), 'a request without a key is refused');
+  ok(refused({ key: '', action: 'sync' }), 'an empty key is refused');
+  ok(refused({ key: key.slice(0, 8), action: 'sync' }), 'the first part of the key is refused');
+  eq(tab(sb, 'Tasks').rowsOf().length, 0, 'a refused request writes nothing');
+  delete sb.props.KEY;
+  ok(refused({ action: 'sync' }) && refused({ key: null, action: 'sync' }) && refused({ key: '', action: 'sync' }), 'with no key stored, every request is refused');
+  const got = vm.runInContext('doGet()', sb).text;
+  sb.props.KEY = key;
+  ok(!vm.runInContext('doGet()', sb).text.includes(key) && !got.includes('key'), 'opening the address shows no key');
+}
+
+// 28 the lock: held while a request or the timer works, and let go afterwards, after an error too
+{
+  const sb = load();
+  let held = false;
+  sb.LockService = { getScriptLock: () => ({ waitLock() { if (held) throw new Error('locked'); held = true; }, releaseLock() { held = false; } }) };
+  const seen = [];
+  sb.look = () => seen.push(held);
+  vm.runInContext('var syncKept_ = sync_; sync_ = function (b) { look(); return syncKept_(b); }; var dayKept_ = dayStep_; dayStep_ = function (a, b) { look(); return dayKept_(a, b); };', sb);
+  sync(sb);
+  eq([seen.every(x => x), seen.length > 0, held], [true, true, false], 'a sync works under the lock and lets it go');
+  seen.length = 0;
+  vm.runInContext('tick()', sb);
+  eq([seen, held], [[true], false], 'the timer works under the lock and lets it go');
+  held = true;
+  const busy = post(sb, { key: sb.props.KEY, action: 'sync', tasks: [task('Ta1', 'Task A')] });
+  ok(!busy.ok && /busy/.test(busy.error) && tab(sb, 'Tasks').rowsOf().length === 0, 'while another run holds the lock, a request is turned away and writes nothing');
+  held = false;
+  const inbox = tab(sb, 'Inbox');
+  sb.sheets.splice(sb.sheets.indexOf(inbox), 1);
+  const bad = post(sb, { key: sb.props.KEY, action: 'sync' });
+  ok(!bad.ok && /"Inbox" tab is missing.*setup/.test(bad.error), 'a missing tab is reported by name, with what to run');
+  ok(!held, 'the lock is let go after a request that failed');
+  let threw = false;
+  try { vm.runInContext('tick()', sb); } catch (err) { threw = true; }
+  ok(threw && !held, 'the lock is let go after a timer run that failed');
+}
+
+// 29 what a phone sends is checked; the newer copy rule keeps what only the sheet knows
+{
+  const sb = load();
+  const row = (id) => tab(sb, 'Tasks').rowsOf().find(r => r[0] === id);
+  const same = stamp(), made = '2026-11-01T00:00:00.000Z';
+  let d = sync(sb, { tasks: [task('Ta1', 'Task A', { created: made, updated: same, date: today, time: '9:05', cal: true, week: today })] });
+  const get = (id) => d.tasks.find(t => t.id === id);
+  eq(get('Ta1').time, '09:05', 'a time is kept as hh:mm');
+  const eventId = get('Ta1').eventId, week = get('Ta1').week;
+  d = sync(sb, { tasks: [{ id: 'Ta1', t: 'Task A', status: 'open', date: today, time: '09:05', cal: true, pick: today, updated: get('Ta1').updated }] });
+  eq(get('Ta1').pick, today, 'a pick travels although it does not change Updated');
+  eq([get('Ta1').created, get('Ta1').eventId, get('Ta1').week], [made, eventId, week], 'a copy without them keeps the stored Created, event and Target week');
+  eq(sb.cals[''].events.length, 1, 'and no second block is made');
+  d = sync(sb, { tasks: [task('Ta2', 'Task B', { date: today, time: '24:00' }), task('Ta3', 'Task C', { date: today, time: '10:60' }), task('Ta4', 'Task D', { time: '10:00' })] });
+  eq([get('Ta2').time, get('Ta3').time, get('Ta4').time], ['', '', ''], 'an impossible time, and a time without a date, are dropped');
+  d = sync(sb, { tasks: [task('a b', 'Task E'), task('<i>x', 'Task E'), task('Ta', 'Task E')] });
+  ok(!d.tasks.some(t => t.t === 'Task E') && d.warn.length === 3, 'an ID that is not 3 to 40 letters, digits, - or _ is refused');
+  d = sync(sb, { tasks: [task('Ta5', 'Task F\u0007' + 'x'.repeat(400), { notes: 'n\u0000' + 'y'.repeat(3999), status: 'done' }), task('Ta6', 'Task G', { doneAt: stamp() })] });
+  eq([get('Ta5').t.length, get('Ta5').t.slice(0, 7), get('Ta5').notes.length], [300, 'Task Fx', 4000], 'control characters are removed; a title holds 300 characters and notes 4000');
+  ok(/^\d{4}-/.test(get('Ta5').doneAt), 'a finished task sent without Done at gets one');
+  eq(get('Ta6').doneAt, '', 'an open task has no Done at');
+  const sh = tab(sb, 'Tasks'), copy = row('Ta6').slice(0, 33);
+  copy[1] = 'Task H';
+  sh.append([copy]);
+  d = sync(sb);
+  eq(d.tasks.filter(t => t.id === 'Ta6').map(t => t.t), ['Task G'], 'of two rows with one ID, the first is used');
+  ok(/Ta6 appears on more than one row/.test(d.warn.join(' ')), 'and the second is reported');
+}
+
+// 30 Inbox rows that are blank, odd or point at each other
+{
+  const sb = load();
+  sync(sb, { tasks: [task('Ta1', 'Task A', { status: 'done', doneAt: stamp() }), task('Ta2', 'Task B')] });
+  tab(sb, 'Inbox').append([
+    [stamp(), '   '], [stamp(), '', '', 'Admin', 'Home'],
+    [stamp(), 'Task C', 'Soon', 'Play', 'Moon', '', '', '', '', '', '', '10:00', '', '', '', '', '', '45'],
+    [stamp(), 'Task D', '', 'Admin', ''], [stamp(), 'Task E', '', '', 'Home'], [stamp(), 'Task F'],
+    [stamp(), 'Task B', '', 'Admin', 'Home'], [stamp(), 'Task G', '', 'Admin', 'Home', '', '', '', '', 'task b'],
+    [stamp(), 'Task H', '', 'Admin', 'Home', '', '', '', '', 'Task A'],
+    [stamp(), 'Task I', '', 'Admin', 'Home', '', '', '', '', 'Task J'], [stamp(), 'Task J', '', 'Admin', 'Home', '', '', '', '', 'Task I'],
+    [stamp(), 'Task K', '', 'Admin', 'Home', '', '', '', '', '', '', '', '', '', '', '', '', '', '', 'soon'],
+  ]);
+  const d = sync(sb), by = (t) => d.tasks.find(x => x.t === t), bs = d.tasks.filter(x => x.t === 'Task B');
+  eq(d.tasks.filter(t => t.status === 'open').length, 11, 'rows without a title make no task');
+  eq([by('Task C').tier, by('Task C').dom, by('Task C').wh, by('Task C').time, by('Task C').dur], ['Active', 'Personal', 'Phone', '', 60], 'unknown values and a time without a date fall back to defaults');
+  eq(['Task D', 'Task E', 'Task F'].map(t => [by(t).guessed, by(t).src]), [[true, 'Inbox:w'], [true, 'Inbox:d'], [true, 'Inbox:dw']], 'a blank Domain or Where is marked as guessed, and Source says which');
+  eq(by('Task G').after, bs.find(x => x.id !== 'Ta2').id, 'After takes a row of the same batch before an open task with that title');
+  eq(by('Task H').after, '', 'After by title does not take a finished task');
+  ok(!(by('Task I').after === by('Task J').id && by('Task J').after === by('Task I').id), 'two rows that wait for each other do not make a loop');
+  ok(d.warn.some(w => /Task K.*Target week/.test(w)), 'an Inbox Target week that is not a date is reported');
+}
+
+// 31 Edits: what is refused changes nothing; clearing a value clears what hangs on it
+{
+  const sb = load();
+  sync(sb, { tasks: [task('Ta1', 'Task A', { date: today, time: '10:00', cal: true, guessed: true }), task('Ta2', 'Task B', { after: 'Ta1' }),
+    task('Ta3', 'Task C', { status: 'done', doneAt: stamp() }), task('Ta4', 'Task D', { date: today, time: '11:00', cal: true }), task('Ta5', 'Task E')] });
+  const before = sync(sb).tasks, was = (id) => before.find(t => t.id === id);
+  const run = (rows) => { const from = tab(sb, 'Edits').rowsOf().length; tab(sb, 'Edits').append(rows); const d = sync(sb);
+    return { d, status: tab(sb, 'Edits').rowsOf().slice(from).map(r => r[3]), get: (id) => d.tasks.find(t => t.id === id) }; };
+  let r = run([['Ta2', 'Title', ''], ['Ta2', 'Status', 'Finished'], ['Ta2', 'Where', 'Moon'], ['Ta2', 'Due time', '25:00'], ['Ta2', 'Block length', '45'],
+    ['Ta2', 'Waits for', 'Ta2'], ['Ta2', 'Waits for', 'Task Z']]);
+  eq(r.status, Array(7).fill('Refused'), 'a blank title, an unknown value, a bad time or length, and a wait on itself or on nothing are refused');
+  eq(r.get('Ta2'), was('Ta2'), 'and the task is as it was');
+  r = run([['Ta2', 'Waits for', ''], ['Ta3', 'Status', 'Open'], ['Ta1', 'Due date', ''], ['Ta4', 'Due time', ''], ['Ta5', 'Calendar block', 'Yes'], ['Ta1', 'Domain', 'Work']]);
+  eq(r.status, Array(6).fill('Done'), 'clearing and reopening are applied');
+  eq(r.get('Ta2').after, '', 'a blank Waits for removes the link');
+  eq([r.get('Ta3').status, r.get('Ta3').doneAt], ['open', ''], 'reopening a task clears Done at');
+  eq([r.get('Ta1').date, r.get('Ta1').time, r.get('Ta1').cal], ['', '', false], 'clearing the date clears the time and the block');
+  eq([r.get('Ta4').cal, r.get('Ta5').cal], [false, false], 'a block needs a date and a time');
+  eq(r.get('Ta1').guessed, false, 'setting Domain confirms a guess');
+  ok(r.get('Ta2').updated > was('Ta2').updated, 'an edit moves Updated, so an older copy on a phone cannot undo it');
+}
+
+// 32 core ticks: only what is ticked can be unticked, and only items that exist
+{
+  const sb = load();
+  const st = tab(sb, 'Settings');
+  st.getRange(st.rowsOf().findIndex(r => r[0] === 'Core') + 2, 2).setValue('Item A, Item B');
+  tab(sb, 'Edits').append([['Core', 'Tick', 'c0'], ['Core', 'Untick', 'c1'], ['Core', 'Tick', 'c2'], ['Core', 'Tick', 'a0']]);
+  const d = sync(sb);
+  eq(d.day.ticks, ['c0'], 'unticking an item that is not ticked leaves the others');
+  eq(tab(sb, 'Edits').rowsOf().map(r => r[3]), ['Done', 'Done', 'Refused', 'Refused'], 'a code past the last item is refused');
+}
+
+// 33 waits-for: a task cannot wait on itself; a link to nothing does not block; an open step further back does
+{
+  const sb = load();
+  const d = sync(sb, { tasks: [task('Ta1', 'Task A', { after: 'Ta1' }), task('Ta2', 'Task B', { after: 'Zz9' }), task('Ta3', 'Task C'),
+    task('Ta4', 'Task D', { after: 'Ta3', status: 'done', doneAt: stamp() }), task('Ta5', 'Task E', { after: 'Ta4' })] });
+  eq(d.tasks.find(t => t.id === 'Ta1').after, '', 'a task sent as waiting on itself loses the link');
+  const br = (name) => tab(sb, 'Browse').rowsOf().find(r => r[1] === name).slice(11, 13);
+  eq(br('Task B'), ['', 'Yes'], 'a link that points at no task blocks nothing');
+  eq(br('Task E'), ['Task C', 'Waiting'], 'a finished step does not hide an open step before it');
+}
+
+// 34 finished and dropped tasks and the history window
+{
+  const sb = load();
+  const st = tab(sb, 'Settings');
+  st.getRange(st.rowsOf().findIndex(r => r[0] === 'Done history (days)') + 2, 2).setValue('10');
+  const ago = (n) => new Date(Date.now() - n * 86400000).toISOString();
+  tab(sb, 'Tasks').append([['Ta5', 'Task E', 'Done', 'Active', 'Admin', 'Home', '', '', '', '', '', '', '', '', '', '', '', '', '', 'app', '', ago(40), ago(30), '']]);
+  const d = sync(sb, { tasks: [task('Ta1', 'Task A', { status: 'dropped', doneAt: ago(2), updated: ago(2) }), task('Ta2', 'Task B', { status: 'done', doneAt: ago(20), updated: ago(20) }),
+    task('Ta3', 'Task C', { status: 'dropped', doneAt: ago(20), updated: ago(20) })] });
+  eq(d.tasks.map(t => [t.t, t.status]), [['Task A', 'dropped']], 'a dropped task comes back inside the history window of Settings, older finished and dropped tasks do not, with or without Done at');
+}
+
+// 35 calendar blocks against hand changes in Google Calendar
+{
+  const sb = load();
+  const main = sb.cals[''], at = (h, m) => { const x = new Date(); x.setHours(h, m || 0, 0, 0); return x; };
+  let d = sync(sb, { tasks: [task('Ta1', 'Task A', { date: today, time: '09:00', cal: true }), task('Ta2', 'Task B', { date: today, time: '11:00', cal: true })] });
+  const get = (id) => d.tasks.find(t => t.id === id), ev = (id) => main.getEventById(get(id).eventId), was = get('Ta1').updated, e1 = ev('Ta1');
+  e1.setTime(at(14), at(14, 45));
+  while (new Date().toISOString() <= was) { /* a later millisecond */ }
+  d = sync(sb);
+  eq([get('Ta1').time, get('Ta1').dur], ['14:00', 60], 'a moved block of an odd length moves the task and leaves its block length');
+  ok(get('Ta1').updated > was, 'and moves Updated, so the phone\'s older copy cannot move it back');
+  d = sync(sb, { tasks: [task('Ta2', 'Task B', { status: 'done', date: today, time: '11:00', cal: true, updated: stamp(1) })] });
+  const e2 = ev('Ta2');
+  e2.setTime(at(16), at(17)); e2.setTitle('Task B, as it went');
+  d = sync(sb);
+  eq([e2.start.getHours(), e2.title], [16, 'Task B, as it went'], 'a finished task that was not edited leaves its record alone');
+  main.events.splice(main.events.indexOf(e1), 1);
+  d = sync(sb, { tasks: [task('Ta1', 'Task A', { date: today, time: '10:00', cal: true, updated: stamp(2) })] });
+  eq([main.events.filter(e => e.title === 'Task A').map(e => e.start.getHours()), get('Ta1').cal, get('Ta1').time], [[10], true, '10:00'], 'a task changed on the phone after its event was deleted gets a new one');
+  tab(sb, 'Tasks').append([['Ta3', 'Task C', 'Open', 'Active', 'Admin', 'Home', '', '', '', '', '', today, '', 'Yes', '60']]);
+  d = sync(sb);
+  eq([main.events.filter(e => e.title === 'Task C').length, d.warn], [0, []], 'a row switched to a block without a time gets no event');
+  const st = tab(sb, 'Settings'), put = (name, v) => st.getRange(st.rowsOf().findIndex(r => r[0] === name) + 2, 2).setValue(v);
+  put('Block colours', 'Home=12, Home=0, Home=11');
+  eq(sync(sb).settings.colors, [['Home', '11']], 'a colour ID outside 1 to 11 is skipped');
+  put('Block calendar', 'b@example.test');
+  sync(sb, { tasks: [task('Ta4', 'Task D', { date: today, time: '18:00', cal: true })] });
+  eq(sb.cals['b@example.test'].events.map(e => e.title), ['Task D'], 'a new block goes to the block calendar of Settings');
+  put('Block calendar', 'missing@example.test');
+  d = sync(sb, { tasks: [task('Ta5', 'Task E', { date: today, time: '19:00', cal: true })] });
+  ok(d.warn.some(w => /block calendar was not found/.test(w)), 'a block calendar that is not found is reported');
+}
+
+// 36 events changed in the app: days, all-day events, occurrences and series
+{
+  const sb = load();
+  const main = sb.cals[''], at = (h, m, plus) => { const x = new Date(); x.setDate(x.getDate() + (plus || 0)); x.setHours(h, m || 0, 0, 0); return x; };
+  const next = localDay(at(0, 0, 2));
+  const a = main.createEvent('Event A', at(13), at(13, 30));
+  const send = (ev, more) => sync(sb, { events: [Object.assign({ id: ev.id, calId: '' }, more)] });
+  send(a, { date: next });
+  eq([localDay(a.start), a.start.getHours(), (a.end - a.start) / 60000], [next, 13, 30], 'a new day keeps the time and the length');
+  send(a, { end: '12:00' });
+  eq([a.start.getHours(), (a.end - a.start) / 60000], [13, 30], 'an end before the start is not taken');
+  send(a, { time: '' });
+  eq([a.allDay, localDay(a.start)], [true, next], 'clearing the time makes the event all day');
+  const o1 = main.createEvent('Event B', at(9), at(9, 30)), o2 = main.createEvent('Event B', at(16), at(16, 30));
+  o1.id = o2.id = 'series2@mock'; o1.rec = o2.rec = true;
+  send(o2, { scope: 'one', od: today, ot: '16:00', time: '17:00' });
+  eq([o1.start.getHours(), o2.start.getHours()], [9, 17], 'of two occurrences on one day, the one at the time named is changed');
+  send(o2, { od: today, ot: '17:00', t: 'Event B (one)' });
+  eq([o1.title, o2.title], ['Event B', 'Event B (one)'], 'without a scope, only one occurrence is changed');
+  const patches = [];
+  sb.Calendar = { Events: { get: () => ({ start: { dateTime: at(16).toISOString() }, end: { dateTime: at(16, 30).toISOString() } }), patch: (body, cal, id) => patches.push([cal, id, body.start.dateTime, body.end.dateTime]) } };
+  let d = send(o1, { scope: 'all', od: today, ot: '09:00', time: '23:45' });
+  send(o1, { scope: 'all', od: today, ot: '09:00', end: '18:00' });
+  eq(patches, [['primary', 'series2', today + 'T23:45:00', localDay(at(0, 0, 1)) + 'T00:15:00'], ['primary', 'series2', today + 'T16:00:00', today + 'T18:00:00']],
+    'moving a series keeps its length, past midnight too; a new end alone keeps the start');
+  eq(d.warn, [], 'with the Calendar API service there is no warning');
+  d = send(o1, { scope: 'all', od: today, ot: '09:00', date: next });
+  ok(d.warn.some(w => /day of every occurrence/.test(w)), 'the day of a whole series is left to Google Calendar, and the reply says so');
+}
+
+// 37 what a sync returns about events
+{
+  const sb = load();
+  const main = sb.cals[''], at = (plus) => { const x = new Date(); x.setDate(x.getDate() + plus); x.setHours(10, 0, 0, 0); return x; };
+  const ids = Array.from({ length: 22 }, (x, i) => 'Tx' + (100 + i));
+  sync(sb, { tasks: ids.map((id, i) => task(id, 'Task ' + i)) });
+  main.createEvent('Event A', at(6), at(6), { description: 'Docket: ' + ids.join(', ') });
+  main.createEvent('Event A', new Date(at(6).getTime()), new Date(at(6).getTime() + 3600000), { description: 'Docket: ' + ids.join(', ') });
+  main.createEvent('Event B', at(8), new Date(at(8).getTime() + 3600000));
+  const evs = sync(sb).events;
+  eq(evs.map(e => e.t).filter(t => t === 'Event B'), [], 'events past the next seven days are not listed');
+  eq(evs.find(e => e.tasks.length).tasks.length, 20, 'an event links at most 20 tasks');
+}
+
+// 38 the day's ticks and order: a repeated stamp, another date, a dropped task, long lists
+{
+  const sb = load();
+  const yesterday = localDay(new Date(Date.now() - 86400000)), at = '2026-11-30T10:00:00.000Z';
+  sync(sb, { day: { date: today, ticks: ['a1'], stamp: at } });
+  sync(sb, { day: { date: today, ticks: ['b1'], stamp: '2026-11-30T09:00:00.000Z' } });
+  let d = sync(sb, { day: { date: today, ticks: ['a1'], stamp: at } });
+  eq(d.day.ticks, ['a1', 'b1'], 'the same stamp sent again only adds, so a tick that joined since stays');
+  d = sync(sb, { day: { date: yesterday, ticks: ['c1'], stamp: at }, tasks: [task('Ta1', 'Task A', { status: 'dropped', doneAt: stamp() })] });
+  eq([d.day.date, d.day.ticks], [today, ['a1', 'b1']], 'the reply carries today\'s row, whatever date was sent');
+  eq(tab(sb, 'Day').rowsOf().find(r => r[0] === today)[3], '', 'a dropped task is not counted as finished');
+  const o = sync(sb, { order: { date: today, lists: { next: { stamp: new Date().toISOString(), ids: Array.from({ length: 320 }, (x, i) => 'i' + i) } } } }).order;
+  eq(o.lists.next.ids.length, 300, 'a list keeps at most 300 ids');
+}
+
+// 39 Order rows: what a blank, a hyphen and the limits do
+{
+  const sb = load();
+  sync(sb, { tasks: [task('Ta1', 'Task A')] });
+  const ord = tab(sb, 'Order');
+  const get = () => sync(sb).tasks[0];
+  ord.append([['Ta1', '1', 'r'.repeat(400), 'Place A', '2026-12-05', '60']]);
+  let t = get();
+  eq([t.why.length, t.lead], [300, '60'], 'a reason holds 300 characters, and 60 lead days are allowed');
+  ord.append([['Ta1', '2']]);
+  t = get();
+  eq([t.pos, t.pair, t.soft, t.lead], ['2', 'Place A', '2026-12-05', '60'], 'blank cells keep the pairing, the soft date and the lead days');
+  ord.append([['Ta1', '', '', '-', '', '-']]);
+  t = get();
+  eq([t.pair, t.soft, t.lead], ['', '2026-12-05', ''], 'a hyphen clears the lead days and the pairing and leaves the soft date');
+}
+
+// 40 Browse, Changes and Events details
+{
+  const sb = load();
+  const addD = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return localDay(x); };
+  sync(sb, { tasks: [task('Ta1', 'Task A', { date: addD(2), wh: 'Desk' }), task('Ta2', 'Task B', { date: addD(3), wh: 'Home' }), task('Ta3', 'Task C', { after: 'Ta4' }), task('Ta4', 'Task D', { status: 'done', doneAt: stamp(-60) })] });
+  const br = tab(sb, 'Browse').rowsOf();
+  eq(br.slice(0, 2).map(r => [r[2], r[6]]), [['Prio', 'Online'], ['Active', 'Physical']], 'a task due within the Prio window is shown as Prio; Desk is online, Home is physical');
+  tab(sb, 'Order').append([['Ta3', '1']]);
+  sync(sb);
+  ok(!tab(sb, 'Changes').rowsOf().some(r => r[1] === 'Ta3'), 'a step finished before the ranking does not count as newly unblocked');
+
+  const main = sb.cals[''], at = (h) => { const x = new Date(); x.setHours(h, 0, 0, 0); return x; };
+  const ev = () => tab(sb, 'Events').rowsOf().find(r => r[1] === 'Event A');
+  const a = main.createEvent('Event A', at(13), at(14));
+  sync(sb);
+  a.setTime(at(13), at(15));
+  sync(sb);
+  eq([ev()[4], ev()[7]], ['15:00', 'Moved'], 'a new end time alone counts as Moved');
+  main.events.splice(main.events.indexOf(a), 1);
+  sync(sb);
+  main.events.push(a);
+  sync(sb);
+  eq(ev()[7], 'Added', 'a cancelled event that comes back is Added again');
+}
+
+// 41 the ten-minute timer does all the sheet work without a phone
+{
+  const sb = load();
+  tab(sb, 'Inbox').append([[stamp(), 'Task A', '', 'Admin', 'Home', '', '', '', '', '', today, '15:00', '', '', '', '', 'Yes']]);
+  vm.runInContext('tick()', sb);
+  eq(sb.cals[''].events.map(e => e.title), ['Task A'], 'the timer makes a calendar block');
+  eq(tab(sb, 'Changes').rowsOf().map(r => [r[0], r[2]]), [['New', 'Task A']], 'the timer rewrites Changes');
+}
+
+// 42 dates the way a person or Sheets may leave them
+{
+  const sb = load();
+  sync(sb, { tasks: [task('Ta1', 'Task A', { week: '2026-12-06' })] });
+  eq(tab(sb, 'Tasks').rowsOf()[0][32], '2026-11-30', 'a Sunday belongs to the week of the Monday before it');
+  tab(sb, 'Tasks').append([['Ta2', 'Task B', 'Open', 'Active', 'Admin', 'Home', '', '', '', '', '', new Date(2026, 11, 1), new Date(2026, 11, 1, 9, 30)]]);
+  const t = sync(sb).tasks.find(x => x.id === 'Ta2');
+  eq([t.date, t.time], ['2026-12-01', '09:30'], 'a cell Sheets turned into a date or a time still reads as text');
+}
+
+// 43 routines and rules typed by hand
+{
+  const sb = load();
+  tab(sb, 'Routines').append([['R4', 'Routine A', '', '', '', '', '', '', '', '', 'off'], ['', 'Routine B', '', '', '', '', '', '', '', '', 'FALSE'], ['', 'Routine C', '', '', '', '', '', '', '', '', '0']]);
+  tab(sb, 'Rules').append([['Keyword A', 'Colour', 'Home'], ['Keyword B', 'Where', 'Moon'], ['Keyword C', 'Domain', 'Admin']]);
+  const d = sync(sb, { rules: [{ k: 'keyword d', trait: 'Where', value: 'Moon' }] });
+  eq(d.routines.map(r => [r.id, r.on]), [['R4', false], ['R5', false], ['R6', false]], 'a new routine is numbered after the highest ID; off, FALSE and 0 switch one off');
+  eq(d.rules.map(r => r.k), ['keyword c'], 'a rule with an unknown trait or value is not read, and a keyword is read lower-cased');
+  eq(tab(sb, 'Rules').rowsOf().length, 3, 'a correction with an unknown value is not saved');
+}
+
+// 44 setup run again loses nothing; an older, narrower Tasks tab is widened
+{
+  const sb = load();
+  sync(sb, { tasks: [task('Ta1', 'Task A', { notes: 'Note A' })] });
+  const before = JSON.stringify(sb.sheets.map(s => [s.name, s.rowsOf()])), key = sb.props.KEY;
+  vm.runInContext('setup()', sb);
+  eq([JSON.stringify(sb.sheets.map(s => [s.name, s.rowsOf()])) === before, sb.props.KEY === key, tab(sb, 'Tasks').protections.length], [true, true, 1], 'setup run twice keeps every row, the key and one protection');
+  const sb2 = load(), t2 = tab(sb2, 'Tasks');
+  for (let c = 25; c <= 33; c++) delete t2.cells['1,' + c];
+  t2.maxCols = 24;
+  const r = post(sb2, { key: sb2.props.KEY, action: 'sync', tasks: [task('Ta1', 'Task A')] });
+  ok(r.ok && t2.getMaxColumns() === 33 && t2.getRange(1, 33).getValue() === 'Target week', 'a Tasks tab of 24 columns is widened without running setup');
+}
+
 console.log(fails ? fails + ' of ' + count + ' checks failed' : 'all ' + count + ' back-end checks pass');
 process.exit(fails ? 1 : 0);

@@ -9,7 +9,7 @@ class Range {
   constructor(sh, r, c, nr, nc) { this.sh = sh; this.r = r; this.c = c; this.nr = nr; this.nc = nc; }
   getValues() { const out = []; for (let i = 0; i < this.nr; i++) { const row = []; for (let j = 0; j < this.nc; j++) { const v = this.sh.cell(this.r + i, this.c + j); row.push(v === undefined ? '' : v); } out.push(row); } return out; }
   getValue() { return this.getValues()[0][0]; }
-  setValues(vals) { if (vals.length !== this.nr || vals[0].length !== this.nc) throw new Error('Mock: range size ' + this.nr + 'x' + this.nc + ' does not match values ' + vals.length + 'x' + vals[0].length); vals.forEach((row, i) => row.forEach((v, j) => this.sh.set(this.r + i, this.c + j, v))); this.sh.writes++; return this; }
+  setValues(vals) { if (this.c + this.nc - 1 > this.sh.getMaxColumns()) throw new Error('Mock: column ' + (this.c + this.nc - 1) + ' of ' + this.sh.name + ' is beyond the grid of ' + this.sh.getMaxColumns()); if (vals.length !== this.nr || vals[0].length !== this.nc) throw new Error('Mock: range size ' + this.nr + 'x' + this.nc + ' does not match values ' + vals.length + 'x' + vals[0].length); vals.forEach((row, i) => row.forEach((v, j) => this.sh.set(this.r + i, this.c + j, v))); this.sh.writes++; return this; }
   setValue(v) { return this.setValues([[v]]); }
   setNumberFormat(f) { if (f === '@' && this.r === 1 && this.nr === this.sh.max) for (let j = 0; j < this.nc; j++) this.sh.textCols.add(this.c + j); return this; }
   setFontWeight() { return this; }
@@ -22,7 +22,7 @@ class Sheet {
   // A value that Sheets would turn into a formula, a date or a number is refused unless its column is plain text: this is how a lost text format shows up in a test.
   set(r, c, v) { if (r > this.max) throw new Error('Mock: row ' + r + ' beyond grid ' + this.max); if (typeof v === 'string' && /^[=+@-]/.test(v) && !this.textCols.has(c) && r > 1) throw new Error('Mock: column ' + c + ' of ' + this.name + ' is not text-formatted, so "' + v + '" would become a formula'); this.cells[r + ',' + c] = v; }
   getMaxRows() { return this.max; }
-  getMaxColumns() { return this.maxCols || 30; }
+  getMaxColumns() { return this.maxCols || 26; }
   insertColumnsAfter(after, n) { this.maxCols = this.getMaxColumns() + n; }
   insertRowsAfter(after, n) { this.max += n; }
   setFrozenRows(n) { this.frozen = n; }
