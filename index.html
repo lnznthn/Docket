@@ -3,7 +3,7 @@
 <head>
 <style id="ff">html{background:#FAFAFC}@media (prefers-color-scheme:dark){html{background:#0B0D12}}</style>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-h52kT9V5CO7h+Me4Od6DHygG1CD7fafWKEwjenmOqog='; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vtyJ0pHRitSITtnp9Oh4j4d3Gp/sRFVsFBRLAMK3dvw='; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FAFAFC" media="(prefers-color-scheme: light)">
@@ -771,7 +771,8 @@ const fmtDay = (s) => { const p = String(s).split('-'); return (MONTHS[+p[1] - 1
 const fmtTime = (v) => { if (!v) return ''; const p = String(v).split(':'); let h = parseInt(p[0], 10); if (isNaN(h)) return String(v); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12; if (h === 0) h = 12; return h + ':' + (p[1] || '00') + ' ' + ap; };
 const pl = (n, one, many) => n + ' ' + (n === 1 ? one : many);
 const short = (s, n) => { const x = String(s), m = n || 34; return x.length > m ? x.slice(0, m - 2).trim() + '…' : x; };
-const newId = () => 'T' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36);
+// Tasks made in the same millisecond (the steps of a routine) can draw the same random part, so an id already in use is drawn again.
+const newId = () => { let id; do id = 'T' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36); while (taskById(id)); return id; };
 const norm = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 // The desktop layout: a wide window and a pointer that hovers. A phone turned on its side is wide but does not hover, so it keeps the phone layout (the same test as the stylesheet's media queries).
 const wide = () => window.matchMedia('(min-width:900px) and (hover:hover)').matches;

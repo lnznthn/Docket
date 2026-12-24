@@ -68,6 +68,10 @@ class Sheet {
     await p.evaluate(() => { S.ui.detail = ''; S.ui.dwrite = false; render(); }); await row().locator('[data-a="flip"]').first().click(); await send(p);
     same([s.task('Task A').Status, !!s.task('Task A')['Done at']], ['Done', true], 'ticking it marks it done in the sheet'); 
     await p.evaluate(() => { const t = S.tasks.find(x => x.t === 'Task A'); setStatus(t, 'open'); }); same((await mine(p, 'Task A')).doneAt, '', 'reopening clears the finish time on the device'); await send(p); same([s.task('Task A').Status, s.task('Task A')['Done at']], ['Open', ''], 'and in the sheet');
+    same(await p.evaluate(() => {
+      const now = Date.now, random = Math.random; let k = 0; const at = now(); Date.now = () => at; Math.random = () => Math.floor(k++ / 3) / 1000;   // one instant, and every draw comes up three times
+      const made = [1, 2, 3, 4, 5].map(n => newTask({ t: 'Step ' + n }).id); Date.now = now; Math.random = random; return new Set(made).size;
+    }), 5, 'tasks made in the same instant never share an ID'); await send(p); same(s.tasks().filter(t => /^Step/.test(t.Title)).length, 5, 'so all of them reach the sheet');
     await cx.close();
   });
 
