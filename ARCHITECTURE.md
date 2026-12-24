@@ -10,7 +10,11 @@ fonts/, icons/          bundled assets
 apps-script/Code.gs     the back end, pasted into the sheet's Apps Script project
 test/mock-backend.js    runs Code.gs unchanged against in-memory stand-ins for Google's services
 test/backend.test.js    back-end checks
-test/e2e.js             app checks in Chrome against the mock back end
+test/run.js             runs the tests: the quick ones, or all
+test/files.test.js      the files as published
+test/app.test.js        saving, syncing, offline and safety, in Chrome
+test/e2e.js             every screen, in Chrome
+test/server.js          local https server that plays every host for app.test.js
 ```
 
 ## Data model

@@ -78,9 +78,11 @@ The repository holds code and invented sample data only. Task titles, the names 
 ## Development
 
 ```
-node test/backend.test.js   # the Apps Script code against in-memory stand-ins for Google's services
-node test/e2e.js            # the app in Chrome against the same mock back end (needs Playwright and Chrome)
+node test/run.js            # the quick tests, about 20 seconds: files, the sheet script, and saving, syncing and offline
+node test/run.js all        # the same and every screen, about 5 minutes more; run it before a release
 ```
+
+They need Node, Playwright, Chrome and openssl, and never contact a real sheet. `.claude/skills/verify/SKILL.md` says how to use them on a change.
 
 `ARCHITECTURE.md` describes how the parts fit together.
 
