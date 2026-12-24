@@ -113,10 +113,14 @@ class Sheet {
     const { p, s, cx } = await open(); await add(p, 'Task A'); await send(p); ctl.down = true;
     await p.evaluate(() => { const set = Storage.prototype.setItem; window.room = () => { Storage.prototype.setItem = set; }; Storage.prototype.setItem = () => { throw new Error('full'); }; });
     await add(p, 'Task B'); same([!!(await mine(p, 'Task B')), await stored(p, 'Task B')], [true, 0], 'on a full device a new task stays on screen');
-    ok(/could not save/.test(await p.evaluate(() => S.err)), 'and the app says it could not be saved', await p.evaluate(() => S.err));
-    ctl.down = false; await send(p); same(!!s.task('Task B'), true, 'it still reaches the sheet'); await p.evaluate(() => room());
+    const note = () => p.locator('.toast').textContent();
+    ok(/^Added Task B.*not saved on this device/.test(await note()), 'and the message says that it is not saved', await note());
+    await p.evaluate(() => { touch(S.tasks.find(t => t.t === 'Task B'), { place: 'Place A' }); render(); }); ok(/^Not saved on this device: its storage is full/.test(await note()), 'a change without a message of its own gets one', await note());
+    await p.evaluate(() => { finish(S.tasks.find(t => t.t === 'Task A')); render(); }); ok(/^Done.*not saved on this device/.test(await note()), 'finishing a task says so too, and keeps its Undo', await note());
+    ok(await p.locator('.toast', { hasText: 'Undo' }).count() === 1 && /could not save/.test(await p.evaluate(() => S.err)), 'and Settings gives the reason');
+    ctl.down = false; await send(p); same(!!s.task('Task B'), true, 'it still reaches the sheet'); await p.evaluate(() => room()); await add(p, 'Task C'); ok(/^Added Task C/.test(await note()) && !/not saved/i.test(await note()), 'with room again the usual message returns', await note()); await send(p);
     await p.evaluate(() => { localStorage.setItem('docket.v1', '{"tasks":[{"id'); parked = true; }); await p.close(); const p2 = await tab(cx); await send(p2);
-    same([!!(await mine(p2, 'Task A')), !!(await mine(p2, 'Task B')), s.tasks().length], [true, true, 2], 'damaged storage does not stop the app; everything comes back from the sheet');
+    same([!!(await mine(p2, 'Task A')), !!(await mine(p2, 'Task B')), s.tasks().length], [true, true, 3], 'damaged storage does not stop the app; everything comes back from the sheet');
     await cx.close();
   });
 

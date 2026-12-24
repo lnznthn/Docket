@@ -813,7 +813,11 @@ function save() {
   try {
     localStorage.setItem(STORE, JSON.stringify({ tasks: S.tasks, routines: S.routines, rules: S.rules, words: S.words, events: S.events, settings: S.settings, dirty: S.dirty, rDirty: S.rDirty, evEdits: S.evEdits, hidden: S.hidden, order: S.order, orderAt: S.orderAt,
       newRules: S.newRules, lastSync: S.lastSync, backend: S.backend, ctl: S.ctl, day: S.day, prefs: { group: S.ui.group, filter: S.ui.filter, rail: S.ui.rail, split: S.ui.split, coreMin: S.ui.coreMin, allMin: S.ui.allMin } }));
-  } catch (e) { S.err = 'This device could not save. Free some storage.'; }
+    S.full = false;
+  } catch (e) {
+    S.err = 'This device could not save. Free some storage.'; S.full = true;
+    if (Object.keys(S.dirty).length) toast('Not saved on this device: its storage is full');   // a change the sheet already has is safe
+  }
 }
 function taskById(id) { for (let i = 0; i < S.tasks.length; i++) if (S.tasks[i].id === id) return S.tasks[i]; return null; }
 function touch(t, patch) { Object.assign(t, patch, { updated: new Date().toISOString() }); S.dirty[t.id] = true; save(); queueSync(); }
@@ -2510,7 +2514,8 @@ function clearEvent(key) {
   else { S.hidden[key] = true; toast('Hidden from today: ' + short(e ? e.t : 'event'), 'undo-clear', key); }
   save();
 }
-function toast(text, act, id, extra) { S.ui.toast = Object.assign({ text: text, act: act, id: id }, extra || {}); clearTimeout(toastTimer); if (!(extra && extra.sticky)) toastTimer = setTimeout(() => { S.ui.toast = null; softRender(); }, 7000); }
+// While the device is full, a message about a change also says that the change is not saved here (see save).
+function toast(text, act, id, extra) { if (S.full && !/^Not saved|^Update ready/.test(text)) text += ' · not saved on this device'; S.ui.toast = Object.assign({ text: text, act: act, id: id }, extra || {}); clearTimeout(toastTimer); if (!(extra && extra.sticky)) toastTimer = setTimeout(() => { S.ui.toast = null; softRender(); }, 7000); }
 function nextStep(D, t) { return D.chainAfter(t).filter((k) => D.ancestors(k).every((a) => a.id === t.id || D.closed(a)))[0] || null; }
 function finish(t) {
   const D = derive();
@@ -2537,8 +2542,8 @@ function addDraft() {
   if (S.ui.draftDom) learn(t, 'Domain', g.dom);
   if (S.ui.draftWh && !g.buy) learn(t, 'Where', g.wh);
   Object.assign(S.ui, { draft: '', draftDom: '', draftWh: '', draftKind: '', adding: false });
-  toast('Added ' + short(nice, 24) + ' to ' + (g.buy ? { buy: 'Buy', wish: 'the wish list', arch: 'Archived' }[g.list] : 'Active') + ': ' + g.dom + ' · ' + (g.buy ? (g.wh === 'Phone' ? 'Order online' : 'Shop') : g.wh), 'edit', t.id);
   save(); queueSync();
+  toast('Added ' + short(nice, 24) + ' to ' + (g.buy ? { buy: 'Buy', wish: 'the wish list', arch: 'Archived' }[g.list] : 'Active') + ': ' + g.dom + ' · ' + (g.buy ? (g.wh === 'Phone' ? 'Order online' : 'Shop') : g.wh), 'edit', t.id);
 }
 const cycle = (list, cur) => list[(list.indexOf(cur) + 1) % list.length];
 const ACT = {
