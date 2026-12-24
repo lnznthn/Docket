@@ -7,6 +7,27 @@ try { ({ chromium } = require('playwright')); } catch (e) { ({ chromium } = requ
 const ROOT = path.join(__dirname, '..'), APP_PORT = +process.env.APP_PORT || 8765, API_PORT = +process.env.API_PORT || 8766;
 const APP = 'http://localhost:' + APP_PORT + '/index.html', API = 'http://localhost:' + API_PORT;
 const SHOTS = path.join(__dirname, 'shots');
+// The page's security policy does not allow the mock back end, which is on http://localhost. The servers here add it to
+// connect-src as they send index.html. Only the meta tag changes, so the script keeps the hash the policy names.
+const allowMock = (html) => {
+  const out = html.replace(/(<meta http-equiv="Content-Security-Policy" content="[^"]*connect-src )/, '$1' + API + ' ');
+  if (out === html) throw new Error('index.html has no connect-src policy to add the mock back end to');
+  return out;
+};
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+// A static server for the repository. Every file goes out unchanged, apart from the policy in index.html.
+const staticServer = () => http.createServer((rq, rs) => {
+  const at = decodeURIComponent(rq.url.split('?')[0]);
+  let full = path.join(ROOT, at);
+  if (!full.startsWith(ROOT) || !fs.existsSync(full)) { rs.writeHead(404); rs.end(); return; }
+  if (fs.statSync(full).isDirectory()) {
+    if (!fs.existsSync(path.join(full, 'index.html'))) { rs.writeHead(200, { 'content-type': 'text/html' }); rs.end('<!doctype html><title>Listing</title><body>' + fs.readdirSync(full).join('<br>')); return; }
+    full = path.join(full, 'index.html');
+  }
+  let body = fs.readFileSync(full);
+  if (full === path.join(ROOT, 'index.html')) body = Buffer.from(allowMock(body.toString()));
+  rs.writeHead(200, { 'content-type': TYPES[path.extname(full)] || 'application/octet-stream', 'cache-control': 'no-store' }); rs.end(body);
+});
 let fails = 0, count = 0;
 const ok = (cond, msg) => { count++; if (!cond) { fails++; console.log('FAIL: ' + msg); } };
 const req = (url, body) => new Promise((res, rej) => { const r = http.request(url, { method: body == null ? 'GET' : 'POST' }, (x) => { let d = ''; x.on('data', (c) => d += c); x.on('end', () => res(d)); }); r.on('error', rej); if (body != null) r.write(typeof body === 'string' ? body : JSON.stringify(body)); r.end(); });
@@ -24,9 +45,11 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
 
 (async () => {
   fs.mkdirSync(SHOTS, { recursive: true });
-  const web = spawn('python3', ['-m', 'http.server', String(APP_PORT)], { cwd: ROOT, stdio: 'ignore' });
+  allowMock(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'));   // stop here, loudly, if the policy text has changed
+  const web = staticServer();
+  await new Promise((r) => web.listen(APP_PORT, r));
   const api = spawn('node', [path.join(__dirname, 'mock-backend.js'), String(API_PORT)], { stdio: 'ignore' });
-  const stop = () => { web.kill(); api.kill(); };
+  const stop = () => { web.close(); api.kill(); };
   process.on('exit', stop);
   await sleep(1200);
   const key = await req(API + '/_reset');
@@ -2316,12 +2339,13 @@ const today = (() => { const d = new Date(); return d.getFullYear() + '-' + pad(
     // ---- the service worker, with workers allowed: offline reload, an update on the next launch, old caches removed
     {
       let marker = '';
-      const types = { '.html': 'text/html', '.js': 'text/javascript', '.woff2': 'font/woff2', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
       const swPort = APP_PORT + 20, srv = http.createServer((rq, rs) => {
         let f = decodeURIComponent(rq.url.split('?')[0]); if (f.endsWith('/')) f += 'index.html';
         const full = path.join(ROOT, f); if (!full.startsWith(ROOT) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) { rs.writeHead(404); rs.end(); return; }
-        let body = fs.readFileSync(full); if (f === '/index.html') body = Buffer.from(body.toString().replace('</body>', marker + '</body>'));
-        rs.writeHead(200, { 'content-type': types[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); rs.end(body);
+        let body = fs.readFileSync(full);
+        // The marker goes before the page's last </body>: the first one is inside the script, and changing the script would break its hash.
+        if (f === '/index.html') { const page = allowMock(body.toString()), end = page.lastIndexOf('</body>'); body = Buffer.from(page.slice(0, end) + marker + page.slice(end)); }
+        rs.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': 'no-store' }); rs.end(body);
       });
       await new Promise((r) => srv.listen(swPort, r));
       const url = 'http://localhost:' + swPort + '/index.html';

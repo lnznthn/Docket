@@ -3,6 +3,7 @@
 <head>
 <style id="ff">html{background:#FAFAFC}@media (prefers-color-scheme:dark){html{background:#0B0D12}}</style>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YF6vzM9C/ag5oRbTWMbePcogblM7KIguznjOt0NYx5s='; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FAFAFC" media="(prefers-color-scheme: light)">
@@ -754,7 +755,7 @@ var EMBED = window.top !== window.self;
   if (!ok) { document.documentElement.innerHTML = '<body style="font:14px system-ui,sans-serif;padding:24px">Docket can be shown on its own or inside another page of the same site, not inside a page from another site.</body>'; throw new Error('Framed by another site'); }
   if (EMBED) document.documentElement.classList.add('embed');
 })();
-const VERSION = '2.0.0', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
+const VERSION = '2.0.1', APP_NAME = 'Docket', BACKEND_MAJOR = 1;
 const STORE = 'docket.v1', CONN = 'docket.conn';
 const TIERS = ['Prio', 'Active', 'Archived'], DOMAINS = ['Work', 'Health', 'Studies', 'Admin', 'Personal'], WHERES = ['Phone', 'Desk', 'Home', 'Out'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

@@ -80,6 +80,7 @@ The repository holds code and invented sample data only. Task titles, the names 
 ```
 node test/run.js            # the quick tests, about 20 seconds: files, the sheet script, and saving, syncing and offline
 node test/run.js all        # the same and every screen, about 5 minutes more; run it before a release
+node test/policy.js         # after any edit to the script in index.html: writes its new hash into the security policy
 ```
 
 They need Node, Playwright, Chrome and openssl, and never contact a real sheet. `.claude/skills/verify/SKILL.md` says how to use them on a change.

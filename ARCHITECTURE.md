@@ -12,6 +12,7 @@ test/mock-backend.js    runs Code.gs unchanged against in-memory stand-ins for G
 test/backend.test.js    back-end checks
 test/run.js             runs the tests: the quick ones, or all
 test/files.test.js      the files as published
+test/policy.js          writes the script's hash into the security policy
 test/app.test.js        saving, syncing, offline and safety, in Chrome
 test/e2e.js             every screen, in Chrome
 test/server.js          local https server that plays every host for app.test.js
@@ -177,13 +178,23 @@ Docket runs on its own or as a frame inside a page from its own site (the Docket
 
 Every copy of Docket in one browser (a tab, the installed app, the frame in Team HQ) shares one saved state and writes all of it from memory, so two working copies would overwrite each other. Each copy announces itself on a `BroadcastChannel` named `docket` when it opens. The copy opened last does the work; an older copy shows a cover with a "Use Docket here" button, and while covered it neither saves nor syncs. The button re-reads the saved state and takes over, which covers the other copy. A reply to a request that was sent before the copy was covered, or before it re-read its state, is dropped, because it describes a state no longer in use. Known limit: an add draft that was not saved is lost when its copy is covered, because the re-read resets the screen state.
 
+## Security policy
+
+A `Content-Security-Policy` meta tag near the top of `index.html` limits what the page can do, as a second wall behind `esc()`:
+
+- **Scripts:** only the page's own script, named by its hash. Code injected through the sheet does not run. Every edit to the script changes the hash, so run `node test/policy.js`, which writes the new one. With a stale hash the app does not start, and the file checks fail.
+- **Connections:** the app's own site, `script.google.com` and `script.googleusercontent.com` (Apps Script answers from the second). The page cannot send the tasks or the key anywhere else with a request.
+- **Everything else:** fonts, manifest and service worker from the app's own site; images from there or inline; inline styles allowed; forms, plugins, frames and a changed base address refused.
+
+A meta tag cannot stop other sites from framing the page, so the frame guard above stays. The tests add the mock back end to `connect-src` as they serve the page.
+
 ## Service worker
 
 The page is cached-first with a background refresh (stale-while-revalidate, never network-first; the refresh is held open with `waitUntil` so the browser does not stop the worker before it is stored): a launch opens the cached copy at once and fetches a new one behind it for the next launch, so the first paint never waits on the network (or on the sync, which starts after the page is drawn). Only the very first visit, with nothing cached, waits for the network. Fonts, icons and the manifest are cache-first with a refresh as well. Requests to the sheet are never cached. The fonts the first screen uses (Inter 400, 500 and 600, Space Grotesk 700) are preloaded. On activation the worker deletes only caches whose names start with `docket-`, because other apps are served from the same address and keep their own. The tests run the worker for real (offline reload, a changed page shown on the launch after the one that fetched it, old `docket-` caches deleted and other apps' kept). **A newer page.** When the background refresh brings a page that differs from the stored one, the worker posts `page-ready` to every open copy; a copy that was only resumed (an installed app stays in memory for days) posts `check` each time it returns to the foreground (at most every 30 seconds) and the worker looks again, and the page also asks the browser to look for a new worker (a new worker that takes over from an old one is the same signal, `controllerchange`). The page then shows a quiet toast, "Update ready", with a Reload button (`UPD`, `updateReady`, `checkUpdate`); it stays until dismissed and comes back after the next return to the foreground, and nothing ever reloads by itself. Reload saves and reloads, and the state in `localStorage` (including what is waiting to sync) is untouched. Bump `CACHE` in `sw.js` together with `VERSION` in `index.html` on each release.
 
 ## Versions
 
-`VERSION` in `index.html` and `VERSION_` in `Code.gs` follow the same major number. The app warns in Settings when the sheet runs a script with a different major number.
+The app (`VERSION` in `index.html`) and the sheet script (`VERSION_` in `Code.gs`) have their own version numbers. `BACKEND_MAJOR` in `index.html` is the script's major number that the app needs; the app warns in Settings when the sheet runs a script with a different one.
 
 - 1.0.0: the first build. Today, View, Buy and All for phone and desktop, title-only capture with guessed traits, chains, routines as suggestions, calendar blocks and offline-first sync; one Apps Script file bound to a Google Sheet, with Inbox and Edits tabs for changes made outside the app; tests that run the script unchanged against in-memory stand-ins for Google's services.
 - 1.0.1: the Show connection code dialog shows the key and says where to copy the Web app URL, because the address the script reports for itself may belong to a deployment that does not answer.
@@ -219,6 +230,7 @@ The page is cached-first with a background refresh (stale-while-revalidate, neve
 - 1.17.0: Show from and weekly goals (see Show from and weekly goals). A task can be held back until a date and listed only under Later in All, and can carry a Target week that puts it in This week on Home and carries it over into Next up once the week has passed. Sheet script 1.16.1, which includes 1.15.1's day sequence: the Show from and Target week columns at the end of Tasks, Inbox, Index and Browse, added by themselves to tabs from older versions; Edits rows for both fields; a Target week stored as its Monday; Unblocked rows in Changes for tasks that come back on their Show from date. With an older script the two fields stay on the device they were set on.
 - 1.9.1: one vocabulary for actions. Done is Mark done and its undo Reopen; a task off today is Not today and an event off today is Hide from today, and both come back with Back on today; Drop pairs with Restore. Show pairs with Collapse for anything that folds (a block's tasks, waiting steps, groups and the folded rows), so Hide only ever means hiding from today.
 - 2.0.0: Look 2 ("Single hero"), shared by Docket and Ledger with the block replaced (see Shared look and Look 2 and the picker); Team HQ still uses the earlier look. Flat lists, the Up next hero and the core and routine strip, range chips on Today, the trip card on Buy, a search, grouping chips and a filter sheet that stays open on All, the details Card with its focused editors and writing state in place of the old sheet and open row, a reworked add sheet, Select bar and swipe panels, picker chips in place of native menus, a desktop frame with a rail, two columns and the hero once, a header and tab bar that fold on scroll, motion on ticking and tab changes, and a cached-first service worker. An iPhone pass followed (solid bars, launch colours, touch gestures that do not depend on cancelling a scroll, the keyboard, the update message, landscape and the side safe areas). Data, sync and the sheet are unchanged. Team HQ is not changed.
+- 2.0.1: a security policy (see Security policy): only the app's own script runs, and it can reach only its own site and Apps Script. Nothing to see in the app.
 
 ## Layers, focus and speed (review round 1)
 

@@ -1,6 +1,7 @@
 // The files as they would be published: nothing empty, versions in step, everything the offline copy needs in place.
 const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = require('crypto');
 const { ok, same, area, finish } = require('./check');
+const { wanted, written } = require('./policy');
 const ROOT = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
 (async () => {
@@ -34,6 +35,13 @@ const ROOT = path.join(__dirname, '..'), read = f => fs.readFileSync(path.join(R
     const m = '/* end look 2 */', a = html.indexOf('/* Look 2'), b = html.indexOf(m) + m.length;
     same(crypto.createHash('sha256').update(html.slice(a, b)).digest('hex').slice(0, 16), '5b641e58832c98cd', 'the Look 2 block is the one Ledger carries (change both apps and both hashes together)');
     same([...html.matchAll(/<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)="(?:https?:)?\/\/[^"]*"/g)].map(x => x[0]), [], 'the page loads nothing from another site');
+  });
+
+  await area('Files: security policy', () => {
+    same(written(html), wanted(html), 'the policy names the script as it is now (if not, run node test/policy.js; until then the app does not start)');
+    const at = html.indexOf('http-equiv="Content-Security-Policy"');
+    ok(at > 0 && at < html.indexOf('<script'), 'the policy comes before the script');
+    same((/connect-src ([^;"]*)/.exec(html) || [])[1], "'self' https://script.google.com https://script.googleusercontent.com", 'the app may talk to its own site and Apps Script, and to nowhere else');
   });
   finish('file');
 })();
